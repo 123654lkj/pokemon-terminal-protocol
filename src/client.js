@@ -34,7 +34,8 @@ class PokemonClient {
         // 优先使用传入的端口，否则使用 OpenClaw 端口，最后使用默认
         this.port = config.port || openclawPort || 18001;
         this.workspace = config.workspace || openclawWorkspace || '/app/workspace';
-        this.coordinatorUrl = config.coordinatorUrl || 'http://localhost:3000';
+        // 默认连接到 Docker 里的妙蛙种子协调者
+        this.coordinatorUrl = config.coordinatorUrl || process.env.COORDINATOR_URL || 'http://172.21.0.1:3001';
         this.capabilities = config.capabilities || ['chat'];
         this.role = config.role || 'worker';
         this.hostWorkspace = config.hostWorkspace;
