@@ -14,6 +14,7 @@ const cors = require('cors');
 const fs = require('fs').promises;
 const path = require('path');
 const { CoordinatorDashboard } = require('./coordinator-dashboard');
+const { BroadcastListener, BROADCAST_PORT } = require('./broadcast-listener');
 
 const app = express();
 const PORT = process.env.PTP_PORT || 3000;
@@ -225,6 +226,9 @@ const coordinator = new PokemonCoordinator();
 // 创建仪表盘实例（高级功能）
 let dashboard = null;
 
+// 创建广播监听器（被动发现客户端）
+let broadcastListener = null;
+
 // API 路由
 app.post('/api/cluster/register', async (req, res) => {
     try {
@@ -242,6 +246,36 @@ app.post('/api/cluster/heartbeat', (req, res) => {
 
 app.get('/api/cluster/status', (req, res) => {
     res.json({ success: true, data: coordinator.getStatus() });
+});
+
+// ========== 广播发现的客户端 API ==========
+
+// 获取通过广播发现的客户端
+app.get('/api/discovery/broadcast', (req, res) => {
+    if (!broadcastListener) {
+        return res.status(503).json({ error: 'Broadcast listener not initialized' });
+    }
+    const clients = broadcastListener.getDiscoveredClients();
+    res.json({ 
+        success: true, 
+        count: clients.length,
+        data: clients 
+    });
+});
+
+// 手动触发查询某个广播发现的客户端
+app.post('/api/discovery/query/:clientId', async (req, res) => {
+    if (!broadcastListener) {
+        return res.status(503).json({ error: 'Broadcast listener not initialized' });
+    }
+    
+    const client = broadcastListener.discoveredClients.get(req.params.clientId);
+    if (!client) {
+        return res.status(404).json({ error: 'Client not found' });
+    }
+    
+    const status = await broadcastListener.queryClient(client);
+    res.json({ success: true, data: status });
 });
 
 // ========== 协调者高级功能 API ==========
@@ -360,7 +394,39 @@ async function start() {
     dashboard = new CoordinatorDashboard(coordinator);
     console.log('📊 Dashboard 仪表盘已启动');
     
-    // 监听事件
+    // 初始化广播监听器（被动发现客户端）
+    broadcastListener = new BroadcastListener();
+    
+    // 监听广播发现的事件
+    broadcastListener.on('clientDiscovered', (client) => {
+        console.log(`🔔 广播发现新客户端: ${client.name} (${client.ip}:${client.port})`);
+        
+        // 可以选择自动注册到协调者
+        coordinator.instances.set(client.id, {
+            instance_id: client.id,
+            name: client.name,
+            port: client.port,
+            workspace: '/app/workspace',
+            host_workspace: null,
+            role: client.role,
+            capabilities: client.capabilities,
+            registered_at: new Date().toISOString(),
+            last_heartbeat: Date.now(),
+            discoveredVia: 'broadcast'  // 标记为广播发现
+        });
+        
+        // 推送更新到所有节点
+        coordinator.pushToAllInstances();
+    });
+    
+    broadcastListener.on('clientOffline', (client) => {
+        console.log(`💀 广播客户端离线: ${client.name}`);
+    });
+    
+    broadcastListener.start();
+    console.log('📡 广播监听已启动（被动发现模式）');
+    
+    // 监听仪表盘事件
     dashboard.on('configChanged', ({ key, value }) => {
         console.log(`🌍 全局配置变更: ${key} = ${JSON.stringify(value)}`);
     });
@@ -374,10 +440,11 @@ async function start() {
     });
     
     app.listen(PORT, () => {
-        console.log('🌟 Pokemon Terminal Protocol v1.3.0');
+        console.log('🌟 Pokemon Terminal Protocol v1.4.0');
         console.log(`📡 Coordinator: http://localhost:${PORT}`);
         console.log(`📊 Dashboard: http://localhost:${PORT}/api/dashboard`);
-        console.log('🔗 等待神奇宝贝连接...');
+        console.log(`📡 Broadcast Listener: UDP port ${BROADCAST_PORT}`);
+        console.log('🔗 等待神奇宝贝连接（主动注册 + 被动广播发现）...');
     });
 }
 

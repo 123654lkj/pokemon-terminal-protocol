@@ -1,0 +1,13 @@
+# OpenClaw 配置文件 + PTP 集成
+port: 17897
+workspace: /app/workspace
+
+# PTP 协调者配置
+ptp:
+  enabled: true
+  coordinator_url: http://localhost:3001
+  role: master
+  capabilities:
+    - control
+    - coordination
+    - admin

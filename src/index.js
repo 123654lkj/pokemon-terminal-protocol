@@ -6,6 +6,7 @@
 const { PokemonClient, createClientFromEnv } = require('./client');
 const { getOpenClawPort, getOpenClawWorkspace, getOpenClawPersonaName, readOpenClawConfig } = require('./openclaw-config');
 const { LanDiscovery, MULTICAST_ADDR, MULTICAST_PORT } = require('./lan-discovery');
+const { BroadcastListener, BROADCAST_PORT } = require('./broadcast-listener');
 
 module.exports = {
     PokemonClient,
@@ -16,5 +17,7 @@ module.exports = {
     readOpenClawConfig,
     LanDiscovery,
     MULTICAST_ADDR,
-    MULTICAST_PORT
+    MULTICAST_PORT,
+    BroadcastListener,
+    BROADCAST_PORT
 };
