@@ -15,6 +15,7 @@ const dgram = require('dgram');
 const os = require('os');
 const { getOpenClawPort, getOpenClawWorkspace, getOpenClawPersonaName } = require('./openclaw-config');
 const { LanDiscovery } = require('./lan-discovery');
+const { PTPWebDashboard } = require('./web-dashboard');
 
 // 广播配置
 const BROADCAST_ADDR = '255.255.255.255';
@@ -75,6 +76,10 @@ class PokemonClient {
         console.log(`⚡ ${this.name} (${this.id}) 启动...`);
         console.log(`🔌 工作目录: ${this.workspace}`);
         console.log(`🎯 协调中心: ${this.coordinatorUrl}`);
+        
+        // 启动 Web 控制面板
+        this.webDashboard = new PTPWebDashboard(this, this.port);
+        this.webDashboard.start();
         
         // 启动局域网发现（如果启用）
         if (this.lanDiscovery) {
@@ -299,6 +304,11 @@ class PokemonClient {
         // 停止局域网发现
         if (this.lanDiscovery) {
             this.lanDiscovery.stop();
+        }
+        
+        // 停止 Web 控制面板
+        if (this.webDashboard) {
+            this.webDashboard.stop();
         }
     }
 
