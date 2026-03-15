@@ -12,6 +12,7 @@
 const fs = require('fs').promises;
 const path = require('path');
 const { getOpenClawPort, getOpenClawWorkspace, getOpenClawPersonaName } = require('./openclaw-config');
+const { LanDiscovery } = require('./lan-discovery');
 
 class PokemonClient {
     constructor(config) {
@@ -35,6 +36,23 @@ class PokemonClient {
         this.isRegistered = false;
         this.heartbeatTimer = null;
         this.watchTimer = null;
+        
+        // 局域网发现（可选）
+        this.lanDiscovery = null;
+        if (config.enableLanDiscovery !== false) {
+            this.lanDiscovery = new LanDiscovery({
+                id: this.id,
+                name: this.name,
+                port: this.port,
+                role: this.role,
+                capabilities: this.capabilities
+            });
+            
+            // 当发现新节点时的回调
+            this.lanDiscovery.onNodeDiscovered = (node) => {
+                console.log(`🎯 通过 LAN 发现: ${node.name} (${node.ip}:${node.port})`);
+            };
+        }
     }
 
     /**
@@ -42,7 +60,14 @@ class PokemonClient {
      */
     async start() {
         console.log(`⚡ ${this.name} (${this.id}) 启动...`);
+        console.log(`🔌 工作目录: ${this.workspace}`);
+        console.log(`🎯 协调中心: ${this.coordinatorUrl}`);
         
+        // 启动局域网发现（如果启用）
+        if (this.lanDiscovery) {
+            this.lanDiscovery.start();
+        }
+
         await this.ensureWorkspace();
         await this.register();
         this.startHeartbeat();
@@ -153,6 +178,31 @@ class PokemonClient {
         console.log(`👋 ${this.name} 断开连接`);
         if (this.heartbeatTimer) clearInterval(this.heartbeatTimer);
         if (this.watchTimer) clearInterval(this.watchTimer);
+        
+        // 停止局域网发现
+        if (this.lanDiscovery) {
+            this.lanDiscovery.stop();
+        }
+    }
+
+    /**
+     * 获取局域网发现的节点列表
+     */
+    getLanNodes() {
+        if (this.lanDiscovery) {
+            return this.lanDiscovery.getDiscoveredNodes();
+        }
+        return [];
+    }
+
+    /**
+     * 通过名称查找局域网节点
+     */
+    findLanNode(name) {
+        if (this.lanDiscovery) {
+            return this.lanDiscovery.findNodeByName(name);
+        }
+        return null;
     }
 }
 

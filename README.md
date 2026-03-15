@@ -28,8 +28,10 @@ Pokemon Terminal Protocol (PTP) 是一个轻量级的集群协调协议，让多
 - 🔄 **自动发现** - 启动即自动注册到协调中心
 - 💓 **心跳保活** - 30秒心跳，90秒超时检测
 - 📂 **配置同步** - 通过 peers.json 实时同步集群状态
+- 📡 **局域网广播** - UDP 多播自动发现局域网内的神奇宝贝（无需协调者）
 - 🔌 **零依赖** - 纯 Node.js 实现，无需额外服务
 - 🐳 **Docker 友好** - 完美支持容器化部署
+- 🎭 **自动人设** - 自动读取 OpenClaw 的 SOUL.md 获取名称
 
 ## 🚀 快速开始
 
@@ -92,7 +94,45 @@ node client.js
 | `PTP_DATA_DIR` | ./data | 数据目录 |
 | `PTP_WORKSPACE_MAP` | {} | 路径映射配置 |
 
-#### 自动读取 OpenClaw 配置和人设名称
+#### 局域网广播发现（无需协调者）
+
+PTP 支持 UDP 多播广播，让神奇宝贝们在局域网内自动发现彼此，无需协调者：
+
+```javascript
+const { PokemonClient } = require('pokemon-terminal-protocol');
+
+const client = new PokemonClient({
+    id: 'pikachu-001',
+    name: '皮卡丘',
+    port: 18001,
+    enableLanDiscovery: true  // 启用局域网发现（默认启用）
+});
+
+// 启动后会自动广播自己的存在
+client.start();
+
+// 获取局域网发现的节点
+setInterval(() => {
+    const nodes = client.getLanNodes();
+    console.log('局域网节点:', nodes);
+}, 10000);
+```
+
+**工作原理：**
+1. 客户端启动时加入多播组 `239.255.255.250:12345`
+2. 每 30 秒广播一次自己的信息（名称、端口、能力）
+3. 接收其他节点的广播，维护本地节点列表
+4. 90 秒未收到广播则标记为离线
+
+**查看发现的节点：**
+```javascript
+// 获取所有局域网节点
+const nodes = client.getLanNodes();
+
+// 通过名称查找节点
+const pikachu = client.findLanNode('皮卡丘');
+console.log(`皮卡丘在: ${pikachu.ip}:${pikachu.port}`);
+```
 
 PTP 可以自动读取 OpenClaw 的配置文件获取端口号，以及从 SOUL.md/IDENTITY.md 读取人设名称：
 
