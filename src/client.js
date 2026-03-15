@@ -216,7 +216,7 @@ class PokemonClient {
     }
 
     /**
-     * 发送广播包
+     * 发送广播包 - 同时发送到容器网络和宿主机
      */
     sendBroadcast() {
         const message = JSON.stringify({
@@ -233,14 +233,29 @@ class PokemonClient {
         
         const buffer = Buffer.from(message);
         
-        // 发送到广播地址
+        // 1. 发送到容器网络的多播地址
         this.broadcastSocket.send(buffer, BROADCAST_PORT, BROADCAST_ADDR, (err) => {
             if (err) {
-                console.error('❌ 广播发送失败:', err.message);
-            } else {
-                console.log(`📢 广播: ${this.name} (${this.port})`);
+                console.error('❌ 容器广播失败:', err.message);
             }
         });
+        
+        // 2. 发送到宿主机的广播地址（让宿主机也能收到）
+        // host.docker.internal 是 Docker Desktop 提供的宿主机地址
+        const hostTargets = [
+            'host.docker.internal',  // Docker Desktop (Windows/Mac)
+            '172.17.0.1',            // Linux Docker 默认网关
+            '192.168.1.255',         // 常见局域网广播地址
+            '255.255.255.255'        // 全局广播
+        ];
+        
+        hostTargets.forEach(target => {
+            this.broadcastSocket.send(buffer, BROADCAST_PORT, target, (err) => {
+                // 忽略错误，因为某些地址可能不可达
+            });
+        });
+        
+        console.log(`📢 广播: ${this.name} (${this.port})`);
     }
 
     /**
