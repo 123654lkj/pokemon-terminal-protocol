@@ -6,17 +6,24 @@
  * 1. 向协调者注册
  * 2. 定期发送心跳
  * 3. 接收并监听 peers.json 变更
+ * 4. 自动读取 OpenClaw 配置
  */
 
 const fs = require('fs').promises;
 const path = require('path');
+const { getOpenClawPort, getOpenClawWorkspace } = require('./openclaw-config');
 
 class PokemonClient {
     constructor(config) {
+        // 自动读取 OpenClaw 配置（如果没有手动指定）
+        const openclawPort = getOpenClawPort();
+        const openclawWorkspace = getOpenClawWorkspace();
+        
         this.id = config.id || `pokemon-${Date.now()}`;
         this.name = config.name || '神奇宝贝';
-        this.port = config.port || 18001;
-        this.workspace = config.workspace || '/app/workspace';
+        // 优先使用传入的端口，否则使用 OpenClaw 端口，最后使用默认
+        this.port = config.port || openclawPort || 18001;
+        this.workspace = config.workspace || openclawWorkspace || '/app/workspace';
         this.coordinatorUrl = config.coordinatorUrl || 'http://localhost:3000';
         this.capabilities = config.capabilities || ['chat'];
         this.role = config.role || 'worker';
@@ -147,13 +154,18 @@ class PokemonClient {
     }
 }
 
-// 从环境变量读取配置
+// 从环境变量或 OpenClaw 配置读取
 function createClientFromEnv() {
+    // 自动检测 OpenClaw 配置
+    const openclawPort = getOpenClawPort();
+    const openclawWorkspace = getOpenClawWorkspace();
+    
     return new PokemonClient({
         id: process.env.POKEMON_ID,
         name: process.env.POKEMON_NAME || '皮卡丘',
-        port: parseInt(process.env.POKEMON_PORT || '18001'),
-        workspace: process.env.POKEMON_WORKSPACE || '/app/workspace',
+        // 优先级：环境变量 > OpenClaw 自动检测 > 默认值
+        port: parseInt(process.env.POKEMON_PORT) || openclawPort || 18001,
+        workspace: process.env.POKEMON_WORKSPACE || openclawWorkspace || '/app/workspace',
         hostWorkspace: process.env.POKEMON_HOST_WORKSPACE,
         coordinatorUrl: process.env.POKEMON_COORDINATOR_URL || 'http://localhost:3000',
         role: process.env.POKEMON_ROLE || 'worker',

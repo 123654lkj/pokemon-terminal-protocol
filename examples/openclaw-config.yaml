@@ -1,0 +1,15 @@
+# OpenClaw 配置文件示例
+# PTP 会自动读取此文件获取端口和路径
+
+# OpenClaw 服务端口
+port: 17897
+
+# 工作目录
+workspace: /app/workspace
+
+# 数据目录
+data_dir: /app/data
+
+# 其他配置
+log_level: info
+max_workers: 4

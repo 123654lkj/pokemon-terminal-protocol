@@ -92,14 +92,35 @@ node client.js
 | `PTP_DATA_DIR` | ./data | 数据目录 |
 | `PTP_WORKSPACE_MAP` | {} | 路径映射配置 |
 
-#### 客户端
+#### 自动读取 OpenClaw 配置
+
+PTP 可以自动读取 OpenClaw 的配置文件获取端口号：
+
+```javascript
+const { getOpenClawPort } = require('pokemon-terminal-protocol');
+
+const port = getOpenClawPort();  // 自动读取 OpenClaw 端口
+console.log(`OpenClaw 运行在端口: ${port}`);
+```
+
+**配置优先级：**
+1. 环境变量 `POKEMON_PORT`
+2. OpenClaw 配置文件自动检测
+3. 默认端口 `18001`
+
+**OpenClaw 配置文件位置：**
+- Windows: `%APPDATA%\OpenClaw\config.yaml`
+- Linux/Mac: `~/.config/openclaw/config.yaml`
+- 或环境变量 `OPENCLAW_CONFIG_PATH` 指定
+
+### 客户端
 
 | 变量 | 默认值 | 说明 |
 |------|--------|------|
 | `POKEMON_ID` | - | 实例唯一ID |
 | `POKEMON_NAME` | 皮卡丘 | 实例名称 |
-| `POKEMON_PORT` | 18001 | 服务端口 |
-| `POKEMON_WORKSPACE` | /app/workspace | 容器内工作目录 |
+| `POKEMON_PORT` | 自动检测 | 服务端口（自动读取 OpenClaw 配置） |
+| `POKEMON_WORKSPACE` | 自动检测 | 容器内工作目录 |
 | `POKEMON_HOST_WORKSPACE` | - | 宿主机工作目录 |
 | `POKEMON_COORDINATOR_URL` | http://localhost:3000 | 协调者地址 |
 | `POKEMON_ROLE` | worker | 角色 (master/worker/edge) |
