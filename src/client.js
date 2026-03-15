@@ -11,8 +11,15 @@
 
 const fs = require('fs').promises;
 const path = require('path');
+const dgram = require('dgram');
+const os = require('os');
 const { getOpenClawPort, getOpenClawWorkspace, getOpenClawPersonaName } = require('./openclaw-config');
 const { LanDiscovery } = require('./lan-discovery');
+
+// 广播配置
+const BROADCAST_ADDR = '255.255.255.255';
+const BROADCAST_PORT = 12345;
+const BROADCAST_INTERVAL = 30000; // 30秒广播一次
 
 class PokemonClient {
     constructor(config) {
@@ -31,6 +38,11 @@ class PokemonClient {
         this.capabilities = config.capabilities || ['chat'];
         this.role = config.role || 'worker';
         this.hostWorkspace = config.hostWorkspace;
+        
+        // 广播配置
+        this.enableBroadcast = config.enableBroadcast !== false;
+        this.broadcastSocket = null;
+        this.broadcastTimer = null;
         
         this.peersFile = path.join(this.workspace, 'peers.json');
         this.isRegistered = false;
@@ -66,6 +78,11 @@ class PokemonClient {
         // 启动局域网发现（如果启用）
         if (this.lanDiscovery) {
             this.lanDiscovery.start();
+        }
+        
+        // 启动广播发送（如果启用）
+        if (this.enableBroadcast) {
+            this.startBroadcast();
         }
 
         await this.ensureWorkspace();
@@ -172,12 +189,94 @@ class PokemonClient {
     }
 
     /**
+     * 启动 UDP 广播发送
+     */
+    startBroadcast() {
+        this.broadcastSocket = dgram.createSocket('udp4');
+        
+        this.broadcastSocket.on('error', (err) => {
+            console.error('❌ 广播发送错误:', err.message);
+        });
+        
+        // 绑定到一个随机端口
+        this.broadcastSocket.bind(() => {
+            // 设置广播权限
+            this.broadcastSocket.setBroadcast(true);
+            
+            console.log(`📢 UDP 广播发送已启动`);
+            
+            // 立即广播一次
+            this.sendBroadcast();
+            
+            // 定期广播
+            this.broadcastTimer = setInterval(() => {
+                this.sendBroadcast();
+            }, BROADCAST_INTERVAL);
+        });
+    }
+
+    /**
+     * 发送广播包
+     */
+    sendBroadcast() {
+        const message = JSON.stringify({
+            type: 'PTP_BROADCAST',
+            id: this.id,
+            name: this.name,
+            port: this.port,
+            role: this.role,
+            capabilities: this.capabilities,
+            timestamp: Date.now(),
+            hostname: os.hostname(),
+            addresses: this.getLocalAddresses()
+        });
+        
+        const buffer = Buffer.from(message);
+        
+        // 发送到广播地址
+        this.broadcastSocket.send(buffer, BROADCAST_PORT, BROADCAST_ADDR, (err) => {
+            if (err) {
+                console.error('❌ 广播发送失败:', err.message);
+            } else {
+                console.log(`📢 广播: ${this.name} (${this.port})`);
+            }
+        });
+    }
+
+    /**
+     * 获取本地 IP 地址列表
+     */
+    getLocalAddresses() {
+        const addresses = [];
+        const interfaces = os.networkInterfaces();
+        
+        for (const name of Object.keys(interfaces)) {
+            for (const iface of interfaces[name]) {
+                // 只获取 IPv4 且非内部地址
+                if (iface.family === 'IPv4' && !iface.internal) {
+                    addresses.push(iface.address);
+                }
+            }
+        }
+        
+        return addresses;
+    }
+
+    /**
      * 停止客户端
      */
     stop() {
         console.log(`👋 ${this.name} 断开连接`);
         if (this.heartbeatTimer) clearInterval(this.heartbeatTimer);
         if (this.watchTimer) clearInterval(this.watchTimer);
+        
+        // 停止广播
+        if (this.broadcastTimer) {
+            clearInterval(this.broadcastTimer);
+        }
+        if (this.broadcastSocket) {
+            this.broadcastSocket.close();
+        }
         
         // 停止局域网发现
         if (this.lanDiscovery) {
