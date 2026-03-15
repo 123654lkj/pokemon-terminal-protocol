@@ -1,0 +1,178 @@
+/**
+ * Pokemon Terminal Protocol v1.0
+ * 神奇宝贝终端协议 - 客户端（Client）
+ * 
+ * 功能：
+ * 1. 向协调者注册
+ * 2. 定期发送心跳
+ * 3. 接收并监听 peers.json 变更
+ */
+
+const fs = require('fs').promises;
+const path = require('path');
+
+class PokemonClient {
+    constructor(config) {
+        this.id = config.id || `pokemon-${Date.now()}`;
+        this.name = config.name || '神奇宝贝';
+        this.port = config.port || 18001;
+        this.workspace = config.workspace || '/app/workspace';
+        this.coordinatorUrl = config.coordinatorUrl || 'http://localhost:3000';
+        this.capabilities = config.capabilities || ['chat'];
+        this.role = config.role || 'worker';
+        this.hostWorkspace = config.hostWorkspace;
+        
+        this.peersFile = path.join(this.workspace, 'peers.json');
+        this.isRegistered = false;
+        this.heartbeatTimer = null;
+        this.watchTimer = null;
+    }
+
+    /**
+     * 启动客户端
+     */
+    async start() {
+        console.log(`⚡ ${this.name} (${this.id}) 启动...`);
+        
+        await this.ensureWorkspace();
+        await this.register();
+        this.startHeartbeat();
+        this.watchPeersFile();
+    }
+
+    /**
+     * 确保工作目录存在
+     */
+    async ensureWorkspace() {
+        await fs.mkdir(this.workspace, { recursive: true });
+    }
+
+    /**
+     * 向协调者注册
+     */
+    async register() {
+        try {
+            const response = await fetch(`${this.coordinatorUrl}/api/cluster/register`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    instance_id: this.id,
+                    name: this.name,
+                    port: this.port,
+                    workspace: this.workspace,
+                    host_workspace: this.hostWorkspace,
+                    role: this.role,
+                    capabilities: this.capabilities
+                })
+            });
+            
+            const result = await response.json();
+            if (result.success) {
+                this.isRegistered = true;
+                console.log(`🎉 注册成功！${result.coordinator}`);
+                console.log(`👥 集群伙伴: ${result.peers.length} 个`);
+            }
+        } catch (err) {
+            console.error('❌ 注册失败:', err.message);
+            setTimeout(() => this.register(), 5000);
+        }
+    }
+
+    /**
+     * 启动心跳
+     */
+    startHeartbeat() {
+        this.heartbeatTimer = setInterval(async () => {
+            if (!this.isRegistered) return;
+
+            try {
+                const response = await fetch(`${this.coordinatorUrl}/api/cluster/heartbeat`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ instance_id: this.id })
+                });
+                
+                const result = await response.json();
+                if (!result.success) {
+                    console.warn('⚠️ 心跳失败，重新注册...');
+                    this.isRegistered = false;
+                    await this.register();
+                }
+            } catch (err) {
+                console.error('💔 心跳失败:', err.message);
+            }
+        }, 30000);
+    }
+
+    /**
+     * 监听 peers.json 变更
+     */
+    watchPeersFile() {
+        let lastMtime = 0;
+        
+        this.watchTimer = setInterval(async () => {
+            try {
+                const stat = await fs.stat(this.peersFile);
+                if (stat.mtimeMs > lastMtime) {
+                    lastMtime = stat.mtimeMs;
+                    const data = await fs.readFile(this.peersFile, 'utf8');
+                    const peers = JSON.parse(data);
+                    console.log(`🔄 集群更新: ${peers.instances.length} 个实例`);
+                }
+            } catch (err) {
+                // 文件不存在，忽略
+            }
+        }, 5000);
+    }
+
+    /**
+     * 获取当前同伴列表
+     */
+    async getPeers() {
+        try {
+            const data = await fs.readFile(this.peersFile, 'utf8');
+            return JSON.parse(data);
+        } catch (err) {
+            return null;
+        }
+    }
+
+    /**
+     * 停止客户端
+     */
+    stop() {
+        console.log(`👋 ${this.name} 断开连接`);
+        if (this.heartbeatTimer) clearInterval(this.heartbeatTimer);
+        if (this.watchTimer) clearInterval(this.watchTimer);
+    }
+}
+
+// 从环境变量读取配置
+function createClientFromEnv() {
+    return new PokemonClient({
+        id: process.env.POKEMON_ID,
+        name: process.env.POKEMON_NAME || '皮卡丘',
+        port: parseInt(process.env.POKEMON_PORT || '18001'),
+        workspace: process.env.POKEMON_WORKSPACE || '/app/workspace',
+        hostWorkspace: process.env.POKEMON_HOST_WORKSPACE,
+        coordinatorUrl: process.env.POKEMON_COORDINATOR_URL || 'http://localhost:3000',
+        role: process.env.POKEMON_ROLE || 'worker',
+        capabilities: process.env.POKEMON_CAPABILITIES?.split(',') || ['chat']
+    });
+}
+
+// 导出
+module.exports = { PokemonClient, createClientFromEnv };
+
+// 直接运行
+if (require.main === module) {
+    const client = createClientFromEnv();
+    
+    client.start().catch(err => {
+        console.error('💥 启动失败:', err);
+        process.exit(1);
+    });
+
+    process.on('SIGTERM', () => client.stop());
+    process.on('SIGINT', () => client.stop());
+}
