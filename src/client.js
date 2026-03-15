@@ -338,7 +338,7 @@ function createClientFromEnv() {
         port: parseInt(process.env.POKEMON_PORT) || openclawPort || 18001,
         workspace: process.env.POKEMON_WORKSPACE || openclawWorkspace || '/app/workspace',
         hostWorkspace: process.env.POKEMON_HOST_WORKSPACE,
-        coordinatorUrl: process.env.POKEMON_COORDINATOR_URL || 'http://localhost:3000',
+        coordinatorUrl: process.env.POKEMON_COORDINATOR_URL || process.env.COORDINATOR_URL || 'http://172.21.0.1:3001',
         role: process.env.POKEMON_ROLE || 'worker',
         capabilities: process.env.POKEMON_CAPABILITIES?.split(',') || ['chat']
     });
