@@ -92,21 +92,28 @@ node client.js
 | `PTP_DATA_DIR` | ./data | 数据目录 |
 | `PTP_WORKSPACE_MAP` | {} | 路径映射配置 |
 
-#### 自动读取 OpenClaw 配置
+#### 自动读取 OpenClaw 配置和人设名称
 
-PTP 可以自动读取 OpenClaw 的配置文件获取端口号：
+PTP 可以自动读取 OpenClaw 的配置文件获取端口号，以及从 SOUL.md/IDENTITY.md 读取人设名称：
 
 ```javascript
-const { getOpenClawPort } = require('pokemon-terminal-protocol');
+const { getOpenClawPort, getOpenClawPersonaName } = require('pokemon-terminal-protocol');
 
-const port = getOpenClawPort();  // 自动读取 OpenClaw 端口
-console.log(`OpenClaw 运行在端口: ${port}`);
+const port = getOpenClawPort();           // 自动读取 OpenClaw 端口
+const name = getOpenClawPersonaName();    // 自动读取人设名称
+
+console.log(`OpenClaw: ${name} 运行在端口: ${port}`);
 ```
 
 **配置优先级：**
-1. 环境变量 `POKEMON_PORT`
+1. 环境变量 `POKEMON_PORT` / `POKEMON_NAME`
 2. OpenClaw 配置文件自动检测
-3. 默认端口 `18001`
+3. 默认值 (`18001` / `神奇宝贝`)
+
+**人设名称读取来源：**
+- SOUL.md (优先)
+- IDENTITY.md (其次)
+- 环境变量 `OPENCLAW_PERSONA_NAME`
 
 **OpenClaw 配置文件位置：**
 - Windows: `%APPDATA%\OpenClaw\config.yaml`
@@ -118,7 +125,7 @@ console.log(`OpenClaw 运行在端口: ${port}`);
 | 变量 | 默认值 | 说明 |
 |------|--------|------|
 | `POKEMON_ID` | - | 实例唯一ID |
-| `POKEMON_NAME` | 皮卡丘 | 实例名称 |
+| `POKEMON_NAME` | 自动检测 | 实例名称（自动读取 OpenClaw 人设） |
 | `POKEMON_PORT` | 自动检测 | 服务端口（自动读取 OpenClaw 配置） |
 | `POKEMON_WORKSPACE` | 自动检测 | 容器内工作目录 |
 | `POKEMON_HOST_WORKSPACE` | - | 宿主机工作目录 |

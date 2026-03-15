@@ -4,12 +4,13 @@
  */
 
 const { PokemonClient, createClientFromEnv } = require('./client');
-const { getOpenClawPort, getOpenClawWorkspace, readOpenClawConfig } = require('./openclaw-config');
+const { getOpenClawPort, getOpenClawWorkspace, getOpenClawPersonaName, readOpenClawConfig } = require('./openclaw-config');
 
 module.exports = {
     PokemonClient,
     createClientFromEnv,
     getOpenClawPort,
     getOpenClawWorkspace,
+    getOpenClawPersonaName,
     readOpenClawConfig
 };

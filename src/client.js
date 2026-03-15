@@ -11,16 +11,18 @@
 
 const fs = require('fs').promises;
 const path = require('path');
-const { getOpenClawPort, getOpenClawWorkspace } = require('./openclaw-config');
+const { getOpenClawPort, getOpenClawWorkspace, getOpenClawPersonaName } = require('./openclaw-config');
 
 class PokemonClient {
     constructor(config) {
         // 自动读取 OpenClaw 配置（如果没有手动指定）
         const openclawPort = getOpenClawPort();
         const openclawWorkspace = getOpenClawWorkspace();
+        const openclawName = getOpenClawPersonaName();
         
         this.id = config.id || `pokemon-${Date.now()}`;
-        this.name = config.name || '神奇宝贝';
+        // 优先使用传入的名称，否则使用 OpenClaw 人设名称，最后使用默认
+        this.name = config.name || openclawName || '神奇宝贝';
         // 优先使用传入的端口，否则使用 OpenClaw 端口，最后使用默认
         this.port = config.port || openclawPort || 18001;
         this.workspace = config.workspace || openclawWorkspace || '/app/workspace';
@@ -159,10 +161,12 @@ function createClientFromEnv() {
     // 自动检测 OpenClaw 配置
     const openclawPort = getOpenClawPort();
     const openclawWorkspace = getOpenClawWorkspace();
+    const openclawName = getOpenClawPersonaName();
     
     return new PokemonClient({
         id: process.env.POKEMON_ID,
-        name: process.env.POKEMON_NAME || '皮卡丘',
+        // 优先级：环境变量 > OpenClaw 人设 > 默认值
+        name: process.env.POKEMON_NAME || openclawName || '皮卡丘',
         // 优先级：环境变量 > OpenClaw 自动检测 > 默认值
         port: parseInt(process.env.POKEMON_PORT) || openclawPort || 18001,
         workspace: process.env.POKEMON_WORKSPACE || openclawWorkspace || '/app/workspace',

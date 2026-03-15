@@ -122,9 +122,106 @@ function getOpenClawWorkspace() {
     return path.join(os.homedir(), '.openclaw', 'workspace');
 }
 
+/**
+ * 获取 OpenClaw 人设名称
+ * 从 SOUL.md 或 IDENTITY.md 读取
+ */
+function getOpenClawPersonaName() {
+    const workspace = getOpenClawWorkspace();
+    
+    // 尝试读取 SOUL.md
+    const soulPath = path.join(workspace, 'SOUL.md');
+    const identityPath = path.join(workspace, 'IDENTITY.md');
+    
+    try {
+        // 优先读取 SOUL.md
+        if (fs.existsSync(soulPath)) {
+            const content = fs.readFileSync(soulPath, 'utf8');
+            const name = extractNameFromSoul(content);
+            if (name) {
+                console.log(`🎭 从 SOUL.md 读取人设: ${name}`);
+                return name;
+            }
+        }
+        
+        // 其次读取 IDENTITY.md
+        if (fs.existsSync(identityPath)) {
+            const content = fs.readFileSync(identityPath, 'utf8');
+            const name = extractNameFromIdentity(content);
+            if (name) {
+                console.log(`🎭 从 IDENTITY.md 读取人设: ${name}`);
+                return name;
+            }
+        }
+    } catch (err) {
+        console.error('❌ 读取人设文件失败:', err.message);
+    }
+    
+    // 从环境变量获取
+    if (process.env.OPENCLAW_PERSONA_NAME) {
+        console.log(`🎭 从环境变量获取人设: ${process.env.OPENCLAW_PERSONA_NAME}`);
+        return process.env.OPENCLAW_PERSONA_NAME;
+    }
+    
+    // 默认名称
+    console.log('🎭 使用默认人设: 神奇宝贝');
+    return '神奇宝贝';
+}
+
+/**
+ * 从 SOUL.md 提取名称
+ * 格式: # SOUL.md - [名称] 或 **Name:** [名称]
+ */
+function extractNameFromSoul(content) {
+    // 尝试匹配 # SOUL.md - 名称
+    let match = content.match(/#\s*SOUL\.md\s*[-–—]\s*(.+)/i);
+    if (match) return match[1].trim();
+    
+    // 尝试匹配 **Name:** 名称
+    match = content.match(/\*\*Name:\*\*\s*(.+)/i);
+    if (match) return match[1].trim();
+    
+    // 尝试匹配 **名称:** 名称 (中文)
+    match = content.match(/\*\*名称[:：]\*\*\s*(.+)/i);
+    if (match) return match[1].trim();
+    
+    // 尝试匹配 # 名称 (第一行)
+    const lines = content.split('\n');
+    for (const line of lines) {
+        const trimmed = line.trim();
+        if (trimmed && !trimmed.startsWith('#')) {
+            // 第一行非注释内容
+            return trimmed.substring(0, 20); // 限制长度
+        }
+    }
+    
+    return null;
+}
+
+/**
+ * 从 IDENTITY.md 提取名称
+ * 格式: - **Name:** [名称] 或 **名称:** [名称]
+ */
+function extractNameFromIdentity(content) {
+    // 尝试匹配 - **Name:** 名称
+    let match = content.match(/-\s*\*\*Name:\*\*\s*(.+)/i);
+    if (match) return match[1].trim();
+    
+    // 尝试匹配 **Name:** 名称
+    match = content.match(/\*\*Name:\*\*\s*(.+)/i);
+    if (match) return match[1].trim();
+    
+    // 尝试匹配 **名称:** 名称 (中文)
+    match = content.match(/\*\*名称[:：]\*\*\s*(.+)/i);
+    if (match) return match[1].trim();
+    
+    return null;
+}
+
 module.exports = {
     findOpenClawConfig,
     readOpenClawConfig,
     getOpenClawPort,
-    getOpenClawWorkspace
+    getOpenClawWorkspace,
+    getOpenClawPersonaName
 };
