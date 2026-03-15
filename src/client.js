@@ -241,11 +241,13 @@ class PokemonClient {
         });
         
         // 2. 发送到宿主机的广播地址（让宿主机也能收到）
-        // host.docker.internal 是 Docker Desktop 提供的宿主机地址
+        // 注意：Docker Desktop for Windows 使用虚拟机，广播无法穿透
+        // 这里尝试发送到宿主机的子网广播地址
         const hostTargets = [
             'host.docker.internal',  // Docker Desktop (Windows/Mac)
             '192.168.65.254',        // Docker Desktop Windows 宿主机 IP
-            '172.17.0.1',            // Linux Docker 默认网关
+            '192.168.31.255',        // 宿主机以太网广播地址
+            '172.19.83.255',         // 宿主机 WiFi 广播地址
             '255.255.255.255'        // 全局广播
         ];
         
