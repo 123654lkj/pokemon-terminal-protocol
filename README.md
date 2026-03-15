@@ -286,6 +286,84 @@ services:
 
 欢迎提交 Issue 和 Pull Request！
 
+## 🌟 协调者高级功能（仅服务端具备）
+
+妙蛙种子作为协调者，具备以下客户端没有的高级功能：
+
+### 📊 1. 集群仪表盘
+```bash
+GET http://localhost:3000/api/dashboard
+```
+返回完整的集群状态：
+- 系统运行时间和版本
+- 在线/离线实例统计
+- 平均负载
+- 请求成功率和指标
+
+### 🌍 2. 全局配置管理
+一键同步配置到所有客户端：
+```bash
+# 设置全局配置
+POST http://localhost:3000/api/config/global
+{ "key": "api_key", "value": "sk-xxx" }
+
+# 获取所有全局配置
+GET http://localhost:3000/api/config/global
+```
+
+### 🏥 3. 健康检查与故障转移
+- 每分钟自动检查所有实例健康状态
+- 自动检测离线节点并触发故障转移
+- 将任务转移到备用实例
+
+```bash
+# 查看详细健康报告
+GET http://localhost:3000/api/health/detailed
+```
+
+### 🎯 4. 任务调度分发
+协调者可以将任务分发给最合适的客户端：
+```bash
+# 提交任务
+POST http://localhost:3000/api/tasks
+{
+    "type": "image_processing",
+    "data": { "image_url": "..." },
+    "priority": "high"
+}
+
+# 查看任务队列
+GET http://localhost:3000/api/tasks
+```
+
+协调者会自动选择：
+- 具备相应能力的实例
+- 负载最低的实例
+- 追踪任务执行状态
+
+### 🔗 5. API 聚合网关
+将多个客户端的 API 聚合成统一入口：
+```javascript
+// 注册 API 路由（在协调者中）
+dashboard.registerApiRoute('/tts', 'pikachu-001', 'POST');
+
+// 通过网关访问（客户端无需知道具体实例）
+POST http://localhost:3000/api/gateway/tts
+{ "text": "你好世界" }
+```
+
+协调者会自动路由到拥有 TTS 能力的实例。
+
+### 📝 6. 日志聚合分析
+收集所有客户端的日志：
+```bash
+# 查询日志
+GET http://localhost:3000/api/logs?level=error&limit=50
+
+# 查询特定实例日志
+GET http://localhost:3000/api/logs?instanceId=pikachu-001
+```
+
 ## 📄 许可证
 
 MIT License © OpenClaw Community

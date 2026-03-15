@@ -13,6 +13,7 @@ const express = require('express');
 const cors = require('cors');
 const fs = require('fs').promises;
 const path = require('path');
+const { CoordinatorDashboard } = require('./coordinator-dashboard');
 
 const app = express();
 const PORT = process.env.PTP_PORT || 3000;
@@ -221,6 +222,9 @@ class PokemonCoordinator {
 // 创建协调器实例
 const coordinator = new PokemonCoordinator();
 
+// 创建仪表盘实例（高级功能）
+let dashboard = null;
+
 // API 路由
 app.post('/api/cluster/register', async (req, res) => {
     try {
@@ -240,17 +244,139 @@ app.get('/api/cluster/status', (req, res) => {
     res.json({ success: true, data: coordinator.getStatus() });
 });
 
+// ========== 协调者高级功能 API ==========
+
+// 1. 仪表盘数据
+app.get('/api/dashboard', (req, res) => {
+    if (!dashboard) {
+        return res.status(503).json({ error: 'Dashboard not initialized' });
+    }
+    res.json({ success: true, data: dashboard.getDashboard() });
+});
+
+// 2. 全局配置管理
+app.get('/api/config/global', (req, res) => {
+    if (!dashboard) {
+        return res.status(503).json({ error: 'Dashboard not initialized' });
+    }
+    res.json({ success: true, data: dashboard.getAllGlobalConfig() });
+});
+
+app.post('/api/config/global', async (req, res) => {
+    if (!dashboard) {
+        return res.status(503).json({ error: 'Dashboard not initialized' });
+    }
+    try {
+        const { key, value } = req.body;
+        const result = await dashboard.setGlobalConfig(key, value);
+        res.json(result);
+    } catch (err) {
+        res.status(500).json({ success: false, error: err.message });
+    }
+});
+
+// 3. 任务调度
+app.post('/api/tasks', async (req, res) => {
+    if (!dashboard) {
+        return res.status(503).json({ error: 'Dashboard not initialized' });
+    }
+    try {
+        const result = await dashboard.submitTask(req.body);
+        res.json({ success: true, data: result });
+    } catch (err) {
+        res.status(500).json({ success: false, error: err.message });
+    }
+});
+
+app.get('/api/tasks', (req, res) => {
+    if (!dashboard) {
+        return res.status(503).json({ error: 'Dashboard not initialized' });
+    }
+    res.json({ 
+        success: true, 
+        data: dashboard.taskQueue 
+    });
+});
+
+// 4. API 聚合网关
+app.post('/api/gateway/*', async (req, res) => {
+    if (!dashboard) {
+        return res.status(503).json({ error: 'Dashboard not initialized' });
+    }
+    const path = req.params[0];
+    const result = await dashboard.routeApiRequest(path, req.body);
+    res.json(result);
+});
+
+// 5. 日志查询
+app.get('/api/logs', (req, res) => {
+    if (!dashboard) {
+        return res.status(503).json({ error: 'Dashboard not initialized' });
+    }
+    const options = {
+        level: req.query.level,
+        instanceId: req.query.instanceId,
+        limit: parseInt(req.query.limit) || 100
+    };
+    res.json({ 
+        success: true, 
+        data: dashboard.getLogs(options) 
+    });
+});
+
+// 6. 健康检查
+app.get('/api/health/detailed', (req, res) => {
+    if (!dashboard) {
+        return res.status(503).json({ error: 'Dashboard not initialized' });
+    }
+    const instances = Array.from(coordinator.instances.values());
+    const healthReport = instances.map(i => ({
+        id: i.instance_id,
+        name: i.name,
+        healthy: dashboard.checkInstanceHealth(i),
+        lastHeartbeat: i.last_heartbeat,
+        status: i.status
+    }));
+    
+    res.json({ 
+        success: true, 
+        data: healthReport 
+    });
+});
+
 app.get('/api/health', (req, res) => {
-    res.json({ status: 'ok', service: 'pokemon-terminal-protocol' });
+    res.json({ 
+        status: 'ok', 
+        service: 'pokemon-terminal-protocol',
+        timestamp: new Date().toISOString()
+    });
 });
 
 // 启动服务
 async function start() {
     await coordinator.loadState();
     
+    // 初始化仪表盘
+    dashboard = new CoordinatorDashboard(coordinator);
+    console.log('📊 Dashboard 仪表盘已启动');
+    
+    // 监听事件
+    dashboard.on('configChanged', ({ key, value }) => {
+        console.log(`🌍 全局配置变更: ${key} = ${JSON.stringify(value)}`);
+    });
+    
+    dashboard.on('failover', ({ from, to }) => {
+        console.log(`🔄 故障转移: ${from.name} → ${to.name}`);
+    });
+    
+    dashboard.on('taskAssigned', ({ task, instance }) => {
+        console.log(`🎯 任务已分配: ${task.id} → ${instance.name}`);
+    });
+    
     app.listen(PORT, () => {
-        console.log('🌟 Pokemon Terminal Protocol v1.0');
+        console.log('🌟 Pokemon Terminal Protocol v1.3.0');
         console.log(`📡 Coordinator: http://localhost:${PORT}`);
+        console.log(`📊 Dashboard: http://localhost:${PORT}/api/dashboard`);
         console.log('🔗 等待神奇宝贝连接...');
     });
 }
