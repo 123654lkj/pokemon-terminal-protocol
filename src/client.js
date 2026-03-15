@@ -244,8 +244,8 @@ class PokemonClient {
         // host.docker.internal 是 Docker Desktop 提供的宿主机地址
         const hostTargets = [
             'host.docker.internal',  // Docker Desktop (Windows/Mac)
+            '192.168.65.254',        // Docker Desktop Windows 宿主机 IP
             '172.17.0.1',            // Linux Docker 默认网关
-            '192.168.1.255',         // 常见局域网广播地址
             '255.255.255.255'        // 全局广播
         ];
         
