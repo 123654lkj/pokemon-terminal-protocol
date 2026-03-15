@@ -14,7 +14,7 @@ const cors = require('cors');
 const fs = require('fs').promises;
 const path = require('path');
 const { CoordinatorDashboard } = require('./coordinator-dashboard');
-const { BroadcastListener, BROADCAST_PORT } = require('./broadcast-listener');
+const { BidirectionalBroadcastListener, BROADCAST_PORT, HOST_LISTEN_PORT } = require('./bidirectional-listener');
 
 const app = express();
 const PORT = process.env.PTP_PORT || 3000;
@@ -278,6 +278,46 @@ app.post('/api/discovery/query/:clientId', async (req, res) => {
     res.json({ success: true, data: status });
 });
 
+// ========== 广播日志 API ==========
+
+// 获取广播日志
+app.get('/api/broadcast/logs', (req, res) => {
+    if (!broadcastListener) {
+        return res.status(503).json({ error: 'Broadcast listener not initialized' });
+    }
+    
+    const options = {
+        direction: req.query.direction,
+        sourceType: req.query.sourceType,
+        type: req.query.type,
+        limit: parseInt(req.query.limit) || 100,
+        offset: parseInt(req.query.offset) || 0
+    };
+    
+    const result = broadcastListener.getLogs(options);
+    res.json({ success: true, data: result });
+});
+
+// 获取广播统计
+app.get('/api/broadcast/stats', (req, res) => {
+    if (!broadcastListener) {
+        return res.status(503).json({ error: 'Broadcast listener not initialized' });
+    }
+    
+    const stats = broadcastListener.getStats();
+    res.json({ success: true, data: stats });
+});
+
+// 清空广播日志
+app.post('/api/broadcast/logs/clear', (req, res) => {
+    if (!broadcastListener) {
+        return res.status(503).json({ error: 'Broadcast listener not initialized' });
+    }
+    
+    broadcastListener.logger.clear();
+    res.json({ success: true, message: 'Logs cleared' });
+});
+
 // ========== 协调者高级功能 API ==========
 
 // 1. 仪表盘数据
@@ -394,14 +434,14 @@ async function start() {
     dashboard = new CoordinatorDashboard(coordinator);
     console.log('📊 Dashboard 仪表盘已启动');
     
-    // 初始化广播监听器（被动发现客户端）
-    broadcastListener = new BroadcastListener();
+    // 初始化双向广播监听器（同时监听容器和宿主机网络）
+    broadcastListener = new BidirectionalBroadcastListener();
     
     // 监听广播发现的事件
     broadcastListener.on('clientDiscovered', (client) => {
-        console.log(`🔔 广播发现新客户端: ${client.name} (${client.ip}:${client.port})`);
+        console.log(`🔔 广播发现新客户端: ${client.name} (${client.ip}:${client.port}, 来源: ${client.sourceType})`);
         
-        // 可以选择自动注册到协调者
+        // 标记为广播发现并保存来源
         coordinator.instances.set(client.id, {
             instance_id: client.id,
             name: client.name,
@@ -412,7 +452,8 @@ async function start() {
             capabilities: client.capabilities,
             registered_at: new Date().toISOString(),
             last_heartbeat: Date.now(),
-            discoveredVia: 'broadcast'  // 标记为广播发现
+            discoveredVia: 'broadcast',
+            sourceType: client.sourceType  // 标记来源（container/host）
         });
         
         // 推送更新到所有节点
@@ -423,8 +464,14 @@ async function start() {
         console.log(`💀 广播客户端离线: ${client.name}`);
     });
     
+    // 监听广播日志事件（实时推送）
+    broadcastListener.logger.on('log', (logEntry) => {
+        // 可以在这里添加 WebSocket 推送
+        console.log(`📝 广播日志 [${logEntry.direction}]: ${logEntry.type} from ${logEntry.sourceType}`);
+    });
+    
     broadcastListener.start();
-    console.log('📡 广播监听已启动（被动发现模式）');
+    console.log('📡 双向广播监听已启动（容器 + 宿主机网络）');
     
     // 监听仪表盘事件
     dashboard.on('configChanged', ({ key, value }) => {
@@ -440,11 +487,12 @@ async function start() {
     });
     
     app.listen(PORT, () => {
-        console.log('🌟 Pokemon Terminal Protocol v1.4.0');
+        console.log('🌟 Pokemon Terminal Protocol v2.0.0');
         console.log(`📡 Coordinator: http://localhost:${PORT}`);
         console.log(`📊 Dashboard: http://localhost:${PORT}/api/dashboard`);
-        console.log(`📡 Broadcast Listener: UDP port ${BROADCAST_PORT}`);
-        console.log('🔗 等待神奇宝贝连接（主动注册 + 被动广播发现）...');
+        console.log(`📡 Broadcast: Container UDP ${BROADCAST_PORT}, Host UDP ${HOST_LISTEN_PORT}`);
+        console.log(`📝 Broadcast Logs: http://localhost:${PORT}/api/broadcast/logs`);
+        console.log('🔗 等待神奇宝贝连接（主动注册 + 被动广播发现 + 双向监听）...');
     });
 }
 
