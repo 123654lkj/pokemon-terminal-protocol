@@ -82,9 +82,14 @@ class PokemonClient {
         console.log(`🔌 工作目录: ${this.workspace}`);
         console.log(`🎯 协调中心: ${this.coordinatorUrl}`);
         
-        // 启动 Web 控制面板
+        // 启动 Web 控制面板（会自动检测端口冲突）
         this.webDashboard = new PTPWebDashboard(this, this.port);
-        this.webDashboard.start();
+        const actualPort = await this.webDashboard.start();
+        
+        // 更新端口（如果被自动切换）
+        if (actualPort !== this.port) {
+            this.port = actualPort;
+        }
         
         // 启动局域网发现（如果启用）
         if (this.lanDiscovery) {

@@ -6,6 +6,7 @@
  * 1. UDP 多播广播自己的存在
  * 2. 接收其他节点的广播
  * 3. 维护局域网节点列表
+ * 4. 自动检测端口占用并灵活切换
  */
 
 const dgram = require('dgram');
@@ -13,7 +14,9 @@ const os = require('os');
 
 // 多播配置
 const MULTICAST_ADDR = '239.255.255.250';  // SSDP 标准多播地址
-const MULTICAST_PORT = 12345;              // PTP 专用端口
+const DEFAULT_PORT = 12345;                // PTP 默认端口
+const PORT_RANGE_START = 12345;            // 端口范围起始
+const PORT_RANGE_END = 12355;              // 端口范围结束
 const BROADCAST_INTERVAL = 30000;          // 30秒广播一次
 const NODE_TIMEOUT = 90000;                // 90秒无响应视为离线
 
@@ -30,32 +33,87 @@ class LanDiscovery {
         this.broadcastTimer = null;
         this.cleanupTimer = null;
         this.isRunning = false;
+        this.actualPort = DEFAULT_PORT;  // 实际使用的端口
+    }
+
+    /**
+     * 检测端口是否可用
+     */
+    async checkPortAvailable(port) {
+        return new Promise((resolve) => {
+            const testSocket = dgram.createSocket({ type: 'udp4', reuseAddr: true });
+            
+            testSocket.on('error', (err) => {
+                if (err.code === 'EADDRINUSE') {
+                    resolve(false);
+                } else {
+                    resolve(false);
+                }
+            });
+            
+            testSocket.bind(port, () => {
+                testSocket.close();
+                resolve(true);
+            });
+        });
+    }
+
+    /**
+     * 查找可用端口
+     */
+    async findAvailablePort() {
+        // 首先尝试默认端口
+        if (await this.checkPortAvailable(DEFAULT_PORT)) {
+            return DEFAULT_PORT;
+        }
+        
+        console.log(`⚠️ 端口 ${DEFAULT_PORT} 已被占用，尝试其他端口...`);
+        
+        // 尝试端口范围内的其他端口
+        for (let port = PORT_RANGE_START + 1; port <= PORT_RANGE_END; port++) {
+            if (await this.checkPortAvailable(port)) {
+                console.log(`✅ 找到可用端口: ${port}`);
+                return port;
+            }
+        }
+        
+        // 如果范围内都被占用，随机选择一个
+        const randomPort = PORT_RANGE_END + Math.floor(Math.random() * 1000);
+        console.log(`⚠️ 常用端口都被占用，使用随机端口: ${randomPort}`);
+        return randomPort;
     }
 
     /**
      * 启动局域网发现
      */
-    start() {
+    async start() {
         if (this.isRunning) return;
+        
+        // 检测并选择可用端口
+        this.actualPort = await this.findAvailablePort();
         
         this.socket = dgram.createSocket({ type: 'udp4', reuseAddr: true });
         
         this.socket.on('error', (err) => {
             console.error('❌ LAN Discovery 错误:', err.message);
+            // 如果还是失败，尝试重新绑定其他端口
+            if (err.code === 'EADDRINUSE') {
+                this.restartWithNewPort();
+            }
         });
 
         this.socket.on('message', (msg, rinfo) => {
             this.handleMessage(msg, rinfo);
         });
 
-        this.socket.bind(MULTICAST_PORT, () => {
+        this.socket.bind(this.actualPort, () => {
             // 加入多播组
             this.socket.addMembership(MULTICAST_ADDR);
             
             // 设置广播权限
             this.socket.setBroadcast(true);
             
-            console.log(`📡 LAN Discovery 启动，监听 ${MULTICAST_ADDR}:${MULTICAST_PORT}`);
+            console.log(`📡 LAN Discovery 启动，监听 ${MULTICAST_ADDR}:${this.actualPort}`);
             
             // 立即广播一次
             this.broadcast();
@@ -71,6 +129,16 @@ class LanDiscovery {
     }
 
     /**
+     * 端口占用时重启
+     */
+    async restartWithNewPort() {
+        console.log('🔄 尝试重新绑定新端口...');
+        this.stop();
+        await new Promise(resolve => setTimeout(resolve, 1000));
+        this.start();
+    }
+
+    /**
      * 广播自己的存在
      */
     broadcast() {
@@ -79,6 +147,7 @@ class LanDiscovery {
             id: this.id,
             name: this.name,
             port: this.port,
+            discoveryPort: this.actualPort,  // 告诉别人我们用的发现端口
             role: this.role,
             capabilities: this.capabilities,
             timestamp: Date.now(),
@@ -89,13 +158,16 @@ class LanDiscovery {
         const buffer = Buffer.from(message);
         
         // 发送到多播地址
-        this.socket.send(buffer, MULTICAST_PORT, MULTICAST_ADDR, (err) => {
+        this.socket.send(buffer, this.actualPort, MULTICAST_ADDR, (err) => {
             if (err) {
                 console.error('❌ 广播失败:', err.message);
-            } else {
-                console.log(`📢 广播: ${this.name} (${this.port})`);
             }
         });
+        
+        // 同时发送到默认端口（以便与使用默认端口的节点通信）
+        if (this.actualPort !== DEFAULT_PORT) {
+            this.socket.send(buffer, DEFAULT_PORT, MULTICAST_ADDR, () => {});
+        }
     }
 
     /**
@@ -116,6 +188,7 @@ class LanDiscovery {
                 id: data.id,
                 name: data.name,
                 port: data.port,
+                discoveryPort: data.discoveryPort || DEFAULT_PORT,
                 role: data.role,
                 capabilities: data.capabilities,
                 hostname: data.hostname,
@@ -188,6 +261,13 @@ class LanDiscovery {
     }
 
     /**
+     * 获取实际使用的端口
+     */
+    getActualPort() {
+        return this.actualPort;
+    }
+
+    /**
      * 停止发现服务
      */
     stop() {
@@ -208,4 +288,4 @@ class LanDiscovery {
     }
 }
 
-module.exports = { LanDiscovery, MULTICAST_ADDR, MULTICAST_PORT };
+module.exports = { LanDiscovery, MULTICAST_ADDR, DEFAULT_PORT, PORT_RANGE_START, PORT_RANGE_END };

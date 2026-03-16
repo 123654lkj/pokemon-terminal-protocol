@@ -3,29 +3,104 @@
  * 神奇宝贝终端协议 - Web 控制面板
  * 
  * 在 PTP 客户端端口上提供 Web 控制界面
+ * 支持端口冲突自动检测和切换
  */
 
 const http = require('http');
 const fs = require('fs').promises;
 const path = require('path');
+const net = require('net');
+
+// 端口范围
+const DEFAULT_WEB_PORT = 28882;
+const WEB_PORT_RANGE_START = 28882;
+const WEB_PORT_RANGE_END = 28900;
 
 class PTPWebDashboard {
     constructor(client, port) {
         this.client = client;
+        this.requestedPort = port;
         this.port = port;
         this.server = null;
     }
 
     /**
+     * 检测端口是否可用
+     */
+    async checkPortAvailable(port) {
+        return new Promise((resolve) => {
+            const testServer = net.createServer();
+            
+            testServer.once('error', (err) => {
+                if (err.code === 'EADDRINUSE') {
+                    resolve(false);
+                } else {
+                    resolve(false);
+                }
+            });
+            
+            testServer.once('listening', () => {
+                testServer.close();
+                resolve(true);
+            });
+            
+            testServer.listen(port, '0.0.0.0');
+        });
+    }
+
+    /**
+     * 查找可用端口
+     */
+    async findAvailablePort() {
+        // 首先尝试请求的端口
+        if (await this.checkPortAvailable(this.requestedPort)) {
+            return this.requestedPort;
+        }
+        
+        console.log(`⚠️ Web 端口 ${this.requestedPort} 已被占用，尝试其他端口...`);
+        
+        // 尝试端口范围内的其他端口
+        for (let port = WEB_PORT_RANGE_START; port <= WEB_PORT_RANGE_END; port++) {
+            if (port === this.requestedPort) continue; // 跳过已检测的
+            if (await this.checkPortAvailable(port)) {
+                console.log(`✅ 找到可用 Web 端口: ${port}`);
+                return port;
+            }
+        }
+        
+        // 如果范围内都被占用，随机选择一个
+        const randomPort = WEB_PORT_RANGE_END + Math.floor(Math.random() * 1000);
+        console.log(`⚠️ 常用 Web 端口都被占用，使用随机端口: ${randomPort}`);
+        return randomPort;
+    }
+
+    /**
      * 启动 Web 服务器
      */
-    start() {
+    async start() {
+        // 检测并选择可用端口
+        this.port = await this.findAvailablePort();
+        
+        // 更新客户端端口（用于广播）
+        if (this.client.port !== this.port) {
+            console.log(`📌 Web 端口从 ${this.client.port} 切换到 ${this.port}`);
+            this.client.port = this.port;
+        }
+
         this.server = http.createServer((req, res) => {
             this.handleRequest(req, res);
         });
 
-        this.server.listen(this.port, '0.0.0.0', () => {
-            console.log(`🌐 Web 控制面板: http://localhost:${this.port}`);
+        return new Promise((resolve, reject) => {
+            this.server.listen(this.port, '0.0.0.0', () => {
+                console.log(`🌐 Web 控制面板: http://localhost:${this.port}`);
+                resolve(this.port);
+            });
+            
+            this.server.on('error', (err) => {
+                console.error('❌ Web 服务器错误:', err.message);
+                reject(err);
+            });
         });
     }
 
@@ -60,6 +135,19 @@ class PTPWebDashboard {
                     res.end(JSON.stringify({
                         success: true,
                         data: this.getStatus()
+                    }));
+                    break;
+
+                case '/api/port':
+                    // 返回实际使用的端口
+                    res.writeHead(200);
+                    res.end(JSON.stringify({
+                        success: true,
+                        data: {
+                            requestedPort: this.requestedPort,
+                            actualPort: this.port,
+                            portChanged: this.requestedPort !== this.port
+                        }
                     }));
                     break;
 
@@ -140,7 +228,9 @@ class PTPWebDashboard {
         return {
             id: this.client.id,
             name: this.client.name,
-            port: this.client.port,
+            requestedPort: this.requestedPort,
+            actualPort: this.port,
+            portChanged: this.requestedPort !== this.port,
             role: this.client.role,
             capabilities: this.client.capabilities,
             isRegistered: this.client.isRegistered,
@@ -148,14 +238,22 @@ class PTPWebDashboard {
             uptime: process.uptime(),
             memory: process.memoryUsage(),
             pokemonCount: 1,
-            version: 'PTP v2.0'
+            version: 'PTP v2.1'
         };
+    }
+
+    /**
+     * 获取实际端口
+     */
+    getActualPort() {
+        return this.port;
     }
 
     /**
      * 获取控制面板 HTML - 精简总览版
      */
     getDashboardHTML() {
+        const portChanged = this.requestedPort !== this.port;
         return `<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
@@ -186,6 +284,17 @@ class PTPWebDashboard {
             margin-bottom: 8px;
         }
         .header p { color: #94a3b8; font-size: 0.9rem; }
+        
+        /* 端口警告 */
+        .port-warning {
+            background: rgba(251, 191, 36, 0.1);
+            border: 1px solid rgba(251, 191, 36, 0.3);
+            border-radius: 12px;
+            padding: 16px;
+            margin-bottom: 24px;
+            color: #fbbf24;
+        }
+        .port-warning strong { color: #fcd34d; }
         
         /* 概览卡片 */
         .overview-card {
@@ -228,6 +337,7 @@ class PTPWebDashboard {
         }
         .status-online { color: #4ade80; }
         .status-offline { color: #f87171; }
+        .status-changed { color: #fbbf24; }
         
         /* 跳转卡片 */
         .jump-card {
@@ -294,6 +404,12 @@ class PTPWebDashboard {
             <p>PTP 客户端总览 | ID: ${this.client.id}</p>
         </div>
 
+        ${portChanged ? `
+        <div class="port-warning">
+            ⚠️ <strong>端口冲突</strong>: 请求端口 ${this.requestedPort} 被占用，已自动切换到 <strong>${this.port}</strong>
+        </div>
+        ` : ''}
+
         <!-- 概览区 -->
         <div class="overview-card">
             <h2>📊 概览</h2>
@@ -309,8 +425,8 @@ class PTPWebDashboard {
                     <div class="status-value">${this.client.role}</div>
                 </div>
                 <div class="status-item">
-                    <div class="status-label">本地端口</div>
-                    <div class="status-value">${this.client.port}</div>
+                    <div class="status-label">PTP 端口</div>
+                    <div class="status-value ${portChanged ? 'status-changed' : ''}">${this.port}</div>
                 </div>
                 <div class="status-item">
                     <div class="status-label">OpenClaw 端口</div>
@@ -326,7 +442,7 @@ class PTPWebDashboard {
                 </div>
                 <div class="status-item">
                     <div class="status-label">版本</div>
-                    <div class="status-value">PTP v2.0</div>
+                    <div class="status-value">PTP v2.1</div>
                 </div>
                 <div class="status-item">
                     <div class="status-label">协调者</div>
@@ -345,7 +461,7 @@ class PTPWebDashboard {
                 <a href="http://localhost:3001/api/dashboard" class="jump-btn">
                     <span>📡</span> 协调者控制台
                 </a>
-                <a href="http://localhost:${this.client.port}/api/status" class="jump-btn">
+                <a href="http://localhost:${this.port}/api/status" class="jump-btn">
                     <span>📋</span> API 状态接口
                 </a>
                 <button onclick="broadcastApis()" class="jump-btn" style="background: linear-gradient(135deg, rgba(34, 197, 94, 0.2), rgba(21, 128, 61, 0.2)); border-color: rgba(34, 197, 94, 0.3);">
@@ -358,7 +474,7 @@ class PTPWebDashboard {
         </div>
 
         <div class="footer">
-            PTP v2.0 · ${this.client.name} · ${new Date().toLocaleDateString()}
+            PTP v2.1 · ${this.client.name} · ${new Date().toLocaleDateString()}
         </div>
     </div>
 
@@ -383,19 +499,19 @@ class PTPWebDashboard {
             } catch (err) {}
         }
         
-        // 广播API配置 - 皮卡丘真实配置 (Kimi-for-coding)
+        // 广播API配置
         async function broadcastApis() {
             const apis = [
                 {
                     id: 'kimi-for-coding',
-                    name: 'Kimi Code - 皮卡丘在用',
+                    name: 'Kimi Code',
                     type: 'LLM API',
                     url: 'https://api.kimi.com/coding',
                     key: 'sk-kimi-***',
                     status: 'online',
                     color: '#1a1a1a',
                     icon: 'fa-moon',
-                    description: 'Kimi-for-coding - 推理模式 | 26万上下文 | text+image'
+                    description: 'Kimi-for-coding'
                 }
             ];
             
@@ -417,7 +533,7 @@ class PTPWebDashboard {
         }
         
         loadStatus();
-        setInterval(loadStatus, 30000); // 30秒刷新一次
+        setInterval(loadStatus, 30000);
     </script>
 </body>
 </html>`;
@@ -434,4 +550,4 @@ class PTPWebDashboard {
     }
 }
 
-module.exports = { PTPWebDashboard };
+module.exports = { PTPWebDashboard, DEFAULT_WEB_PORT, WEB_PORT_RANGE_START, WEB_PORT_RANGE_END };
