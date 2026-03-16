@@ -58,7 +58,8 @@ class CoordinatorDashboard extends EventEmitter {
             instances: onlineInstances.map(i => ({
                 id: i.instance_id,
                 name: i.name,
-                port: i.port,
+                port: i.openclawPort || i.port,  // 优先显示 OpenClaw 端口
+                ptpPort: i.port,  // PTP 端口
                 role: i.role,
                 status: 'online',
                 lastHeartbeat: new Date(i.last_heartbeat).toISOString(),
