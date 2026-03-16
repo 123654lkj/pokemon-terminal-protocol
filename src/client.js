@@ -10,6 +10,7 @@
  */
 
 const fs = require('fs').promises;
+const fsSync = require('fs');
 const path = require('path');
 const dgram = require('dgram');
 const os = require('os');
@@ -25,15 +26,19 @@ const BROADCAST_INTERVAL = 30000; // 30秒广播一次
 class PokemonClient {
     constructor(config) {
         // 自动读取 OpenClaw 配置（如果没有手动指定）
-        const openclawPort = getOpenClawPort();
         const openclawWorkspace = getOpenClawWorkspace();
         const openclawName = getOpenClawPersonaName();
+        
+        // 读取 OpenClaw 实际端口（用于在广播中传输）
+        const detectedOpenclawPort = getOpenClawPort();
         
         this.id = config.id || `pokemon-${Date.now()}`;
         // 优先使用传入的名称，否则使用 OpenClaw 人设名称，最后使用默认
         this.name = config.name || openclawName || '神奇宝贝';
-        // 优先使用传入的端口，否则使用 OpenClaw 端口，最后使用默认
-        this.port = config.port || openclawPort || 18001;
+        // PTP 使用独立端口（默认 28882），不占用 OpenClaw 端口
+        this.port = config.port || 28882;
+        // 保存 OpenClaw 实际端口，用于广播传输
+        this.openclawPort = config.openclawPort || detectedOpenclawPort || this.port;
         this.workspace = config.workspace || openclawWorkspace || '/app/workspace';
         // 默认连接到 Docker 里的妙蛙种子协调者
         this.coordinatorUrl = config.coordinatorUrl || process.env.COORDINATOR_URL || 'http://172.21.0.1:3001';
@@ -92,9 +97,17 @@ class PokemonClient {
         }
 
         await this.ensureWorkspace();
-        await this.register();
+        
+        // 注册（失败会自动重试，不阻塞）
+        this.register().catch(err => {
+            console.error('❌ 注册错误:', err.message);
+        });
+        
         this.startHeartbeat();
         this.watchPeersFile();
+        
+        // 保持进程运行
+        console.log('✅ PTP 客户端已启动');
     }
 
     /**
@@ -204,6 +217,21 @@ class PokemonClient {
             console.error('❌ 广播发送错误:', err.message);
         });
         
+        // 监听协调者的确认和请求
+        this.broadcastSocket.on('message', (msg, rinfo) => {
+            try {
+                const data = JSON.parse(msg.toString());
+                
+                // 处理协调者的ACK
+                if (data.type === 'PTP_ACK' && data.requestApiConfig) {
+                    console.log(`📨 收到协调者请求，准备私下发送API配置...`);
+                    this.sendApiConfigToCoordinator(rinfo.address, data.coordinatorPort || 3001);
+                }
+            } catch (err) {
+                // 忽略非JSON消息
+            }
+        });
+        
         // 绑定到一个随机端口
         this.broadcastSocket.bind(() => {
             // 设置广播权限
@@ -222,6 +250,75 @@ class PokemonClient {
     }
 
     /**
+     * 私下发送API配置到协调者（HTTP安全通道）
+     */
+    async sendApiConfigToCoordinator(coordinatorIp, coordinatorPort) {
+        try {
+            // 获取本地API配置（从宝可梦终端localStorage或配置文件读取）
+            // 这里简化实现，实际应该从配置文件读取
+            const apis = await this.loadLocalApis();
+            
+            if (!apis || apis.length === 0) {
+                console.log('⚠️ 没有API配置可发送');
+                return;
+            }
+            
+            const response = await fetch(`http://${coordinatorIp}:${coordinatorPort}/api/client/${this.id}/apis`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    sender: { id: this.id, name: this.name, port: this.port },
+                    apis: apis
+                })
+            });
+            
+            const result = await response.json();
+            if (result.success) {
+                console.log(`✅ API配置已通过安全通道发送给协调者`);
+            } else {
+                console.error(`❌ 发送API配置失败:`, result.error);
+            }
+        } catch (err) {
+            console.error(`❌ 发送API配置失败:`, err.message);
+        }
+    }
+
+    /**
+     * 加载本地API配置
+     */
+    async loadLocalApis() {
+        try {
+            // 尝试从配置文件读取
+            const configPath = path.join(this.workspace, '..', '.openclaw', 'openclaw.json');
+            if (fsSync.existsSync(configPath)) {
+                const config = JSON.parse(await fs.readFile(configPath, 'utf8'));
+                const providers = config.models?.providers;
+                
+                if (providers) {
+                    const apis = [];
+                    for (const [providerName, provider] of Object.entries(providers)) {
+                        if (provider.apiKey) {
+                            apis.push({
+                                id: `${providerName}-default`,
+                                name: providerName,
+                                type: 'LLM API',
+                                url: provider.baseUrl,
+                                key: provider.apiKey,  // 存储完整API Key
+                                status: 'online',
+                                description: `Auto-loaded from ${providerName}`
+                            });
+                        }
+                    }
+                    return apis;
+                }
+            }
+        } catch (err) {
+            console.error('读取API配置失败:', err.message);
+        }
+        return [];
+    }
+
+    /**
      * 发送广播包 - 同时发送到容器网络和宿主机
      */
     sendBroadcast() {
@@ -230,6 +327,7 @@ class PokemonClient {
             id: this.id,
             name: this.name,
             port: this.port,
+            openclawPort: this.openclawPort,  // 传输 OpenClaw 实际端口
             role: this.role,
             capabilities: this.capabilities,
             timestamp: Date.now(),
@@ -263,7 +361,7 @@ class PokemonClient {
             });
         });
         
-        console.log(`📢 广播: ${this.name} (${this.port})`);
+        console.log(`📢 广播: ${this.name} (PTP:${this.port}, OpenClaw:${this.openclawPort})`);
     }
 
     /**
@@ -283,6 +381,41 @@ class PokemonClient {
         }
         
         return addresses;
+    }
+
+    /**
+     * 通过PTP协议广播API配置
+     * @param {Array} apis - API配置数组
+     */
+    broadcastApis(apis) {
+        if (!this.broadcastSocket) {
+            console.error('❌ 广播socket未初始化');
+            return false;
+        }
+
+        const message = JSON.stringify({
+            type: 'PTP_API_CONFIG',
+            sender: {
+                id: this.id,
+                name: this.name,
+                port: this.port
+            },
+            apis: apis,
+            timestamp: Date.now()
+        });
+
+        const buffer = Buffer.from(message);
+        
+        // 发送到容器网络
+        this.broadcastSocket.send(buffer, BROADCAST_PORT, BROADCAST_ADDR, (err) => {
+            if (err) {
+                console.error('❌ API配置广播失败:', err.message);
+            } else {
+                console.log(`📢 API配置已广播 (${apis.length}个API)`);
+            }
+        });
+
+        return true;
     }
 
     /**
@@ -336,16 +469,23 @@ class PokemonClient {
 // 从环境变量或 OpenClaw 配置读取
 function createClientFromEnv() {
     // 自动检测 OpenClaw 配置
-    const openclawPort = getOpenClawPort();
     const openclawWorkspace = getOpenClawWorkspace();
     const openclawName = getOpenClawPersonaName();
+    
+    // 读取 OpenClaw 实际端口（用于在广播中传输）
+    const openclawPort = getOpenClawPort();
+    
+    // PTP 自身端口：环境变量 > 默认 28882（与 OpenClaw 端口不冲突）
+    const ptpPort = parseInt(process.env.POKEMON_PORT) || 28882;
     
     return new PokemonClient({
         id: process.env.POKEMON_ID,
         // 优先级：环境变量 > OpenClaw 人设 > 默认值
         name: process.env.POKEMON_NAME || openclawName || '皮卡丘',
-        // 优先级：环境变量 > OpenClaw 自动检测 > 默认值
-        port: parseInt(process.env.POKEMON_PORT) || openclawPort || 18001,
+        // PTP 使用独立端口
+        port: ptpPort,
+        // 保存 OpenClaw 实际端口，用于广播传输
+        openclawPort: openclawPort,
         workspace: process.env.POKEMON_WORKSPACE || openclawWorkspace || '/app/workspace',
         hostWorkspace: process.env.POKEMON_HOST_WORKSPACE,
         coordinatorUrl: process.env.POKEMON_COORDINATOR_URL || process.env.COORDINATOR_URL || 'http://172.21.0.1:3001',

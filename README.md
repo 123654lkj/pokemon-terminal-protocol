@@ -29,6 +29,7 @@ Pokemon Terminal Protocol (PTP) 是一个轻量级的集群协调协议，让多
 - 💓 **心跳保活** - 30秒心跳，90秒超时检测
 - 📂 **配置同步** - 通过 peers.json 实时同步集群状态
 - 📡 **局域网广播** - UDP 多播自动发现局域网内的神奇宝贝（无需协调者）
+- 📢 **API配置广播** - 通过PTP协议广播API密钥配置到整个集群
 - 🔌 **零依赖** - 纯 Node.js 实现，无需额外服务
 - 🐳 **Docker 友好** - 完美支持容器化部署
 - 🎭 **自动人设** - 自动读取 OpenClaw 的 SOUL.md 获取名称
@@ -362,6 +363,46 @@ GET http://localhost:3000/api/logs?level=error&limit=50
 
 # 查询特定实例日志
 GET http://localhost:3000/api/logs?instanceId=pikachu-001
+```
+
+### 📢 7. API配置广播同步（v1.2.0新增）
+通过PTP协议广播API密钥配置到整个集群：
+
+```bash
+# 查看接收到的API配置
+GET http://localhost:3000/api/apis/received
+
+# 手动推送API配置
+POST http://localhost:3000/api/apis/broadcast
+{
+    "apis": [
+        {
+            "id": "1",
+            "name": "Anthropic Claude",
+            "type": "LLM API",
+            "url": "https://api.anthropic.com/v1",
+            "key": "sk-ant-***",
+            "status": "online",
+            "color": "#d97757",
+            "icon": "fa-brain",
+            "description": "Claude 3.5 Sonnet"
+        }
+    ]
+}
+```
+
+**客户端广播API配置：**
+```javascript
+// 在客户端调用广播方法
+client.broadcastApis([
+    { id: '1', name: 'Claude', url: 'https://api.anthropic.com/v1', ... }
+]);
+```
+
+**Web面板接收：**
+```javascript
+// Web面板自动接收并合并API配置
+// 每10秒轮询一次，自动去重并更新本地存储
 ```
 
 ## 📄 许可证

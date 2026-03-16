@@ -24,7 +24,7 @@ class PTPWebDashboard {
             this.handleRequest(req, res);
         });
 
-        this.server.listen(this.port, () => {
+        this.server.listen(this.port, '0.0.0.0', () => {
             console.log(`🌐 Web 控制面板: http://localhost:${this.port}`);
         });
     }
@@ -63,14 +63,6 @@ class PTPWebDashboard {
                     }));
                     break;
 
-                case '/api/peers':
-                    res.writeHead(200);
-                    res.end(JSON.stringify({
-                        success: true,
-                        data: this.client.getPeersList ? await this.client.getPeersList() : []
-                    }));
-                    break;
-
                 case '/api/broadcast':
                     if (req.method === 'POST') {
                         // 触发立即广播
@@ -80,6 +72,37 @@ class PTPWebDashboard {
                             success: true,
                             message: 'Broadcast sent'
                         }));
+                    } else {
+                        res.writeHead(405);
+                        res.end(JSON.stringify({ error: 'Method not allowed' }));
+                    }
+                    break;
+
+                case '/api/broadcast-apis':
+                    if (req.method === 'POST') {
+                        // 读取请求体
+                        let body = '';
+                        req.on('data', chunk => body += chunk);
+                        req.on('end', () => {
+                            try {
+                                const data = JSON.parse(body);
+                                if (data.apis && Array.isArray(data.apis)) {
+                                    // 调用客户端的广播API配置方法
+                                    const success = this.client.broadcastApis(data.apis);
+                                    res.writeHead(200);
+                                    res.end(JSON.stringify({
+                                        success: success,
+                                        message: success ? `API配置已广播 (${data.apis.length}个API)` : '广播失败'
+                                    }));
+                                } else {
+                                    res.writeHead(400);
+                                    res.end(JSON.stringify({ error: 'Invalid request: apis array required' }));
+                                }
+                            } catch (err) {
+                                res.writeHead(400);
+                                res.end(JSON.stringify({ error: err.message }));
+                            }
+                        });
                     } else {
                         res.writeHead(405);
                         res.end(JSON.stringify({ error: 'Method not allowed' }));
@@ -124,12 +147,13 @@ class PTPWebDashboard {
             coordinatorUrl: this.client.coordinatorUrl,
             uptime: process.uptime(),
             memory: process.memoryUsage(),
+            pokemonCount: 1,
             version: 'PTP v2.0'
         };
     }
 
     /**
-     * 获取控制面板 HTML
+     * 获取控制面板 HTML - 精简总览版
      */
     getDashboardHTML() {
         return `<!DOCTYPE html>
@@ -137,7 +161,7 @@ class PTPWebDashboard {
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>${this.client.name} - PTP 控制台</title>
+    <title>${this.client.name} - PTP 总览</title>
     <style>
         * { box-sizing: border-box; margin: 0; padding: 0; }
         body {
@@ -145,38 +169,43 @@ class PTPWebDashboard {
             background: linear-gradient(135deg, #0a0a0f 0%, #1a0a2e 100%);
             color: #f8fafc;
             min-height: 100vh;
-            padding: 20px;
+            padding: 40px 20px;
         }
-        .container { max-width: 800px; margin: 0 auto; }
+        .container { max-width: 900px; margin: 0 auto; }
         .header {
             text-align: center;
-            padding: 30px 0;
+            padding: 20px 0 30px;
             border-bottom: 1px solid rgba(168, 85, 247, 0.3);
             margin-bottom: 30px;
         }
         .header h1 {
-            font-size: 2.5rem;
+            font-size: 2rem;
             background: linear-gradient(135deg, #a855f7, #6366f1);
             -webkit-background-clip: text;
             -webkit-text-fill-color: transparent;
-            margin-bottom: 10px;
+            margin-bottom: 8px;
         }
-        .card {
+        .header p { color: #94a3b8; font-size: 0.9rem; }
+        
+        /* 概览卡片 */
+        .overview-card {
             background: rgba(20, 20, 35, 0.8);
             border: 1px solid rgba(168, 85, 247, 0.2);
             border-radius: 16px;
             padding: 24px;
-            margin-bottom: 20px;
-            box-shadow: 0 4px 30px rgba(0, 0, 0, 0.5);
+            margin-bottom: 24px;
         }
-        .card h2 {
+        .overview-card h2 {
             color: #c084fc;
-            margin-bottom: 16px;
-            font-size: 1.25rem;
+            margin-bottom: 20px;
+            font-size: 1.1rem;
+            display: flex;
+            align-items: center;
+            gap: 8px;
         }
         .status-grid {
             display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
             gap: 16px;
         }
         .status-item {
@@ -187,104 +216,92 @@ class PTPWebDashboard {
         }
         .status-label {
             color: #94a3b8;
-            font-size: 0.875rem;
-            margin-bottom: 8px;
+            font-size: 0.8rem;
+            margin-bottom: 6px;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
         }
         .status-value {
             color: #f8fafc;
-            font-size: 1.25rem;
+            font-size: 1.1rem;
             font-weight: 600;
         }
         .status-online { color: #4ade80; }
         .status-offline { color: #f87171; }
-        .btn {
-            background: linear-gradient(135deg, #a855f7, #6366f1);
-            border: none;
-            color: white;
-            padding: 12px 24px;
-            border-radius: 8px;
-            cursor: pointer;
-            font-size: 1rem;
-            margin-right: 12px;
-            margin-bottom: 12px;
-            transition: all 0.3s;
+        
+        /* 跳转卡片 */
+        .jump-card {
+            background: rgba(20, 20, 35, 0.6);
+            border: 1px solid rgba(168, 85, 247, 0.15);
+            border-radius: 16px;
+            padding: 24px;
         }
-        .btn:hover {
-            transform: translateY(-2px);
-            box-shadow: 0 8px 25px rgba(168, 85, 247, 0.4);
-        }
-        .btn-secondary {
-            background: rgba(168, 85, 247, 0.2);
-            border: 1px solid rgba(168, 85, 247, 0.3);
-        }
-        .log-container {
-            background: rgba(0, 0, 0, 0.5);
-            border-radius: 12px;
-            padding: 16px;
-            font-family: 'Courier New', monospace;
-            font-size: 0.875rem;
-            max-height: 300px;
-            overflow-y: auto;
-        }
-        .log-line {
-            margin-bottom: 4px;
-            color: #94a3b8;
-        }
-        .nav-left {
-            position: fixed;
-            left: 20px;
-            top: 50%;
-            transform: translateY(-50%);
+        .jump-card h2 {
+            color: #c084fc;
+            margin-bottom: 20px;
+            font-size: 1.1rem;
             display: flex;
-            flex-direction: column;
+            align-items: center;
+            gap: 8px;
+        }
+        .jump-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
             gap: 12px;
         }
-        .nav-btn {
-            background: rgba(168, 85, 247, 0.2);
+        .jump-btn {
+            background: linear-gradient(135deg, rgba(168, 85, 247, 0.2), rgba(99, 102, 241, 0.2));
             border: 1px solid rgba(168, 85, 247, 0.3);
-            color: #c084fc;
-            padding: 12px 16px;
-            border-radius: 8px;
+            color: #e9d5ff;
+            padding: 16px 20px;
+            border-radius: 12px;
             cursor: pointer;
-            font-size: 0.875rem;
+            font-size: 0.95rem;
             transition: all 0.3s;
             text-decoration: none;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+        .jump-btn:hover {
+            transform: translateY(-2px);
+            background: linear-gradient(135deg, rgba(168, 85, 247, 0.3), rgba(99, 102, 241, 0.3));
+            box-shadow: 0 8px 25px rgba(168, 85, 247, 0.3);
+            border-color: rgba(168, 85, 247, 0.5);
+        }
+        .jump-btn span { font-size: 1.2rem; }
+        
+        /* 页脚 */
+        .footer {
             text-align: center;
+            margin-top: 30px;
+            padding-top: 20px;
+            border-top: 1px solid rgba(168, 85, 247, 0.1);
+            color: #64748b;
+            font-size: 0.8rem;
         }
-        .nav-btn:hover {
-            background: rgba(168, 85, 247, 0.3);
-        }
-        @media (max-width: 768px) {
-            .nav-left {
-                position: static;
-                flex-direction: row;
-                justify-content: center;
-                margin-bottom: 20px;
-                transform: none;
-            }
+        
+        @media (max-width: 600px) {
+            .status-grid, .jump-grid { grid-template-columns: 1fr; }
+            .header h1 { font-size: 1.5rem; }
         }
     </style>
 </head>
 <body>
-    <div class="nav-left">
-        <a href="/" class="nav-btn">📊 状态</a>
-        <a href="http://localhost:8080" target="_blank" class="nav-btn">🌐 宝可梦终端</a>
-        <a href="http://localhost:3001/api/dashboard" target="_blank" class="nav-btn">📡 协调者</a>
-    </div>
-
     <div class="container">
         <div class="header">
             <h1>⚡ ${this.client.name}</h1>
-            <p>PTP 客户端控制台 | ID: ${this.client.id}</p>
+            <p>PTP 客户端总览 | ID: ${this.client.id}</p>
         </div>
 
-        <div class="card">
-            <h2>📊 运行状态</h2>
+        <!-- 概览区 -->
+        <div class="overview-card">
+            <h2>📊 概览</h2>
             <div class="status-grid">
                 <div class="status-item">
                     <div class="status-label">注册状态</div>
                     <div class="status-value ${this.client.isRegistered ? 'status-online' : 'status-offline'}">
-                        ${this.client.isRegistered ? '✅ 已注册' : '❌ 未注册'}
+                        ${this.client.isRegistered ? '● 已注册' : '● 未注册'}
                     </div>
                 </div>
                 <div class="status-item">
@@ -292,84 +309,115 @@ class PTPWebDashboard {
                     <div class="status-value">${this.client.role}</div>
                 </div>
                 <div class="status-item">
-                    <div class="status-label">端口</div>
+                    <div class="status-label">本地端口</div>
                     <div class="status-value">${this.client.port}</div>
                 </div>
                 <div class="status-item">
+                    <div class="status-label">OpenClaw 端口</div>
+                    <div class="status-value">${this.client.openclawPort || '未设置'}</div>
+                </div>
+                <div class="status-item">
+                    <div class="status-label">宝可梦数量</div>
+                    <div class="status-value" id="pokemon-count">--</div>
+                </div>
+                <div class="status-item">
+                    <div class="status-label">运行时间</div>
+                    <div class="status-value" id="uptime">--</div>
+                </div>
+                <div class="status-item">
+                    <div class="status-label">版本</div>
+                    <div class="status-value">PTP v2.0</div>
+                </div>
+                <div class="status-item">
                     <div class="status-label">协调者</div>
-                    <div class="status-value" style="font-size: 0.875rem;">${this.client.coordinatorUrl}</div>
+                    <div class="status-value" style="font-size: 0.8rem; word-break: break-all;">${this.client.coordinatorUrl}</div>
                 </div>
             </div>
         </div>
 
-        <div class="card">
-            <h2>🎮 控制面板</h2>
-            <button class="btn" onclick="sendBroadcast()">📢 发送广播</button>
-            <button class="btn btn-secondary" onclick="refreshStatus()">🔄 刷新状态</button>
-            <button class="btn btn-secondary" onclick="stopClient()">🛑 停止客户端</button>
+        <!-- 跳转区 -->
+        <div class="jump-card">
+            <h2>🔗 快速跳转</h2>
+            <div class="jump-grid">
+                <a href="http://localhost:8080" class="jump-btn">
+                    <span>🌐</span> 宝可梦终端面板
+                </a>
+                <a href="http://localhost:3001/api/dashboard" class="jump-btn">
+                    <span>📡</span> 协调者控制台
+                </a>
+                <a href="http://localhost:${this.client.port}/api/status" class="jump-btn">
+                    <span>📋</span> API 状态接口
+                </a>
+                <button onclick="broadcastApis()" class="jump-btn" style="background: linear-gradient(135deg, rgba(34, 197, 94, 0.2), rgba(21, 128, 61, 0.2)); border-color: rgba(34, 197, 94, 0.3);">
+                    <span>📢</span> 推送API配置
+                </button>
+                <a href="/" onclick="location.reload(); return false;" class="jump-btn">
+                    <span>🔄</span> 刷新本页
+                </a>
+            </div>
         </div>
 
-        <div class="card">
-            <h2>📝 实时日志</h2>
-            <div class="log-container" id="logs">
-                <div class="log-line">[${new Date().toLocaleTimeString()}] PTP 客户端控制台已启动</div>
-                <div class="log-line">[${new Date().toLocaleTimeString()}] 连接到协调者: ${this.client.coordinatorUrl}</div>
-            </div>
+        <div class="footer">
+            PTP v2.0 · ${this.client.name} · ${new Date().toLocaleDateString()}
         </div>
     </div>
 
     <script>
-        async function sendBroadcast() {
-            try {
-                const res = await fetch('/api/broadcast', { method: 'POST' });
-                const data = await res.json();
-                addLog('📢 广播已发送: ' + data.message);
-            } catch (err) {
-                addLog('❌ 发送失败: ' + err.message);
-            }
+        // 计算运行时间
+        function formatUptime(seconds) {
+            const hours = Math.floor(seconds / 3600);
+            const mins = Math.floor((seconds % 3600) / 60);
+            if (hours > 0) return hours + 'h ' + mins + 'm';
+            return mins + 'm';
         }
-
-        async function refreshStatus() {
-            try {
-                const res = await fetch('/api/status');
-                const data = await res.json();
-                addLog('🔄 状态已刷新: ' + (data.data.isRegistered ? '已注册' : '未注册'));
-                location.reload();
-            } catch (err) {
-                addLog('❌ 刷新失败: ' + err.message);
-            }
-        }
-
-        async function stopClient() {
-            if (!confirm('确定要停止 PTP 客户端吗？')) return;
-            try {
-                const res = await fetch('/api/stop', { method: 'POST' });
-                const data = await res.json();
-                addLog('🛑 ' + data.message);
-            } catch (err) {
-                addLog('❌ 停止失败: ' + err.message);
-            }
-        }
-
-        function addLog(message) {
-            const logs = document.getElementById('logs');
-            const line = document.createElement('div');
-            line.className = 'log-line';
-            line.textContent = '[' + new Date().toLocaleTimeString() + '] ' + message;
-            logs.appendChild(line);
-            logs.scrollTop = logs.scrollHeight;
-        }
-
-        // 自动刷新日志
-        setInterval(async () => {
+        
+        // 加载状态
+        async function loadStatus() {
             try {
                 const res = await fetch('/api/status');
                 const data = await res.json();
                 if (data.success) {
-                    document.title = data.data.name + ' - PTP 控制台';
+                    document.getElementById('uptime').textContent = formatUptime(data.data.uptime);
+                    document.getElementById('pokemon-count').textContent = data.data.pokemonCount || 1;
                 }
             } catch (err) {}
-        }, 5000);
+        }
+        
+        // 广播API配置 - 皮卡丘真实配置 (Kimi-for-coding)
+        async function broadcastApis() {
+            const apis = [
+                {
+                    id: 'kimi-for-coding',
+                    name: 'Kimi Code - 皮卡丘在用',
+                    type: 'LLM API',
+                    url: 'https://api.kimi.com/coding',
+                    key: 'sk-kimi-***',
+                    status: 'online',
+                    color: '#1a1a1a',
+                    icon: 'fa-moon',
+                    description: 'Kimi-for-coding - 推理模式 | 26万上下文 | text+image'
+                }
+            ];
+            
+            try {
+                const res = await fetch('/api/broadcast-apis', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ apis })
+                });
+                const data = await res.json();
+                if (data.success) {
+                    alert('API配置已广播: ' + apis.length + '个API');
+                } else {
+                    alert('广播失败: ' + data.error);
+                }
+            } catch (err) {
+                alert('广播失败: ' + err.message);
+            }
+        }
+        
+        loadStatus();
+        setInterval(loadStatus, 30000); // 30秒刷新一次
     </script>
 </body>
 </html>`;

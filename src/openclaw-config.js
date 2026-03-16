@@ -37,8 +37,49 @@ function findOpenClawConfig() {
 }
 
 /**
- * 解析 YAML 配置（简化版）
+ * 查找 OpenClaw JSON 配置文件 (openclaw.json)
  */
+function findOpenClawJsonConfig() {
+    const possiblePaths = [
+        // 环境变量指定（优先级最高）
+        process.env.OPENCLAW_CONFIG_PATH,
+        // Windows 常见位置
+        path.join(os.homedir(), '.openclaw', 'openclaw.json'),
+        path.join(os.homedir(), 'AppData', 'Roaming', 'OpenClaw', 'openclaw.json'),
+        // Linux/Mac
+        path.join(os.homedir(), '.config', 'openclaw', 'openclaw.json'),
+    ].filter(Boolean);
+
+    for (const configPath of possiblePaths) {
+        if (fs.existsSync(configPath)) {
+            console.log(`📄 找到 OpenClaw JSON 配置: ${configPath}`);
+            return configPath;
+        }
+    }
+
+    return null;
+}
+
+/**
+ * 从 openclaw.json 读取端口
+ */
+function getOpenClawPortFromJson() {
+    try {
+        const configPath = findOpenClawJsonConfig();
+        if (!configPath) return null;
+
+        const content = fs.readFileSync(configPath, 'utf8');
+        const config = JSON.parse(content);
+        
+        if (config.gateway && config.gateway.port) {
+            console.log(`🔌 从 openclaw.json 读取端口: ${config.gateway.port}`);
+            return config.gateway.port;
+        }
+    } catch (err) {
+        console.error('❌ 读取 openclaw.json 失败:', err.message);
+    }
+    return null;
+}
 function parseYaml(content) {
     const config = {};
     const lines = content.split('\n');
@@ -86,8 +127,12 @@ function readOpenClawConfig() {
  * 获取 OpenClaw 端口
  */
 function getOpenClawPort() {
-    const config = readOpenClawConfig();
+    // 首先尝试从 openclaw.json 读取（新版本配置）
+    const jsonPort = getOpenClawPortFromJson();
+    if (jsonPort) return jsonPort;
     
+    // 其次尝试从 config.yaml 读取（旧版本配置）
+    const config = readOpenClawConfig();
     if (config && config.port) {
         console.log(`🔌 OpenClaw 端口: ${config.port}`);
         return config.port;
@@ -222,6 +267,7 @@ module.exports = {
     findOpenClawConfig,
     readOpenClawConfig,
     getOpenClawPort,
+    getOpenClawPortFromJson,
     getOpenClawWorkspace,
     getOpenClawPersonaName
 };

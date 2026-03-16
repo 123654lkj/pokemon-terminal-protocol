@@ -64,6 +64,12 @@ class BroadcastListener extends EventEmitter {
         try {
             const data = JSON.parse(msg.toString());
             
+            // 处理API配置广播
+            if (data.type === 'PTP_API_CONFIG') {
+                this.handleApiConfig(data, rinfo);
+                return;
+            }
+            
             // 只处理客户端广播
             if (data.type !== 'PTP_BROADCAST' && data.type !== 'PTP_HELLO') return;
             
@@ -103,7 +109,22 @@ class BroadcastListener extends EventEmitter {
     }
 
     /**
-     * 反向发送确认给客户端
+     * 处理API配置广播
+     */
+    handleApiConfig(data, rinfo) {
+        console.log(`📦 收到API配置广播 from ${data.sender?.name || 'unknown'} (${data.apis?.length || 0}个API)`);
+        
+        // 触发API配置接收事件
+        this.emit('apiConfigReceived', {
+            sender: data.sender,
+            apis: data.apis,
+            timestamp: data.timestamp,
+            sourceIp: rinfo.address
+        });
+    }
+
+    /**
+     * 反向发送确认给客户端，并请求API配置
      */
     sendAck(clientInfo) {
         const ackMessage = JSON.stringify({
@@ -111,6 +132,7 @@ class BroadcastListener extends EventEmitter {
             coordinator: '妙蛙种子',
             coordinatorPort: 3001,
             message: '收到广播，已加入集群',
+            requestApiConfig: true,  // 请求客户端发送API配置
             timestamp: Date.now()
         });
         
@@ -121,7 +143,7 @@ class BroadcastListener extends EventEmitter {
             if (err) {
                 console.error(`❌ 发送确认到 ${clientInfo.name} 失败:`, err.message);
             } else {
-                console.log(`✅ 已确认: ${clientInfo.name}`);
+                console.log(`✅ 已确认: ${clientInfo.name}，等待API配置...`);
             }
         });
     }

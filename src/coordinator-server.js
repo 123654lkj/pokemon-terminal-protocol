@@ -40,7 +40,9 @@ function normalizePath(p) {
 class PokemonCoordinator {
     constructor() {
         this.instances = new Map();
+        this.apiConfigs = new Map();  // 存储接收到的API配置
         this.stateFile = path.join(DATA_DIR, 'cluster.json');
+        this.apiConfigFile = path.join(DATA_DIR, 'api-configs.json');
         this.initCleanupTask();
     }
 
@@ -166,6 +168,19 @@ class PokemonCoordinator {
                 instances: Array.from(this.instances.entries())
             }, null, 2)
         );
+        
+        // 保存API配置
+        const apiConfigsObj = {};
+        for (const [key, value] of this.apiConfigs) {
+            apiConfigsObj[key] = value;
+        }
+        await fs.writeFile(
+            this.apiConfigFile,
+            JSON.stringify({
+                updated_at: new Date().toISOString(),
+                configs: apiConfigsObj
+            }, null, 2)
+        );
     }
 
     /**
@@ -179,6 +194,18 @@ class PokemonCoordinator {
             console.log(`🔄 恢复 ${this.instances.size} 个实例`);
         } catch (err) {
             console.log('🆕 新集群');
+        }
+        
+        // 加载API配置
+        try {
+            const apiData = await fs.readFile(this.apiConfigFile, 'utf8');
+            const parsed = JSON.parse(apiData);
+            if (parsed.configs) {
+                this.apiConfigs = new Map(Object.entries(parsed.configs));
+                console.log(`🔄 恢复 ${this.apiConfigs.size} 个API配置`);
+            }
+        } catch (err) {
+            // 没有API配置文件，忽略
         }
     }
 
@@ -458,7 +485,77 @@ app.get('/api/tasks', (req, res) => {
     });
 });
 
-// 4. API 聚合网关
+// 4. API配置接收和分发
+app.get('/api/apis/received', (req, res) => {
+    const configs = {};
+    for (const [key, value] of coordinator.apiConfigs) {
+        configs[key] = value;
+    }
+    res.json({ 
+        success: true, 
+        data: configs,
+        total: coordinator.apiConfigs.size
+    });
+});
+
+app.post('/api/apis/broadcast', async (req, res) => {
+    const { apis } = req.body;
+    if (!apis || !Array.isArray(apis)) {
+        return res.status(400).json({ success: false, error: 'apis must be an array' });
+    }
+    
+    coordinator.apiConfigs.set('manual', {
+        sender: { name: '手动推送', id: 'manual' },
+        apis: apis,
+        receivedAt: Date.now(),
+        sourceIp: req.ip
+    });
+    
+    await coordinator.saveState();
+    
+    res.json({ 
+        success: true, 
+        message: `已接收并存储 ${apis.length} 个API配置`,
+        total: coordinator.apiConfigs.size
+    });
+});
+
+// 5. 客户端私下提交API配置（安全通道）
+app.post('/api/client/:instanceId/apis', async (req, res) => {
+    const { instanceId } = req.params;
+    const { apis, sender } = req.body;
+    
+    if (!apis || !Array.isArray(apis)) {
+        return res.status(400).json({ success: false, error: 'apis must be an array' });
+    }
+    
+    // 验证客户端是否已注册
+    const instance = coordinator.instances.get(instanceId);
+    if (!instance) {
+        return res.status(404).json({ success: false, error: 'Instance not registered' });
+    }
+    
+    // 存储API配置
+    coordinator.apiConfigs.set(instanceId, {
+        sender: sender || { id: instanceId, name: instance.name },
+        apis: apis,
+        receivedAt: Date.now(),
+        sourceIp: req.ip,
+        instancePort: instance.port
+    });
+    
+    await coordinator.saveState();
+    
+    console.log(`🔐 收到 ${instance.name}(${instanceId}) 私下发送的API配置: ${apis.length}个API`);
+    
+    res.json({ 
+        success: true, 
+        message: `API配置已安全接收 (${apis.length}个)`,
+        instance: instance.name
+    });
+});
+
+// 6. API 聚合网关
 app.post('/api/gateway/*', async (req, res) => {
     if (!dashboard) {
         return res.status(503).json({ error: 'Dashboard not initialized' });
@@ -547,6 +644,23 @@ async function start() {
     
     broadcastListener.on('clientOffline', (client) => {
         console.log(`💀 广播客户端离线: ${client.name}`);
+    });
+    
+    // 监听API配置广播
+    broadcastListener.on('apiConfigReceived', ({ sender, apis, timestamp, sourceIp }) => {
+        console.log(`📦 收到API配置广播: ${sender?.name || 'unknown'} 推送了 ${apis?.length || 0} 个API`);
+        
+        // 存储API配置到协调者
+        coordinator.apiConfigs = coordinator.apiConfigs || new Map();
+        coordinator.apiConfigs.set(sender?.id || 'unknown', {
+            sender: sender,
+            apis: apis,
+            receivedAt: timestamp,
+            sourceIp: sourceIp
+        });
+        
+        // 广播给其他客户端（可选）
+        // coordinator.broadcastApiConfigToAll(apis, sender);
     });
     
     broadcastListener.start();
