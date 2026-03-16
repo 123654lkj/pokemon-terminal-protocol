@@ -14,7 +14,7 @@ const net = require('net');
 // 端口范围
 const DEFAULT_WEB_PORT = 28882;
 const WEB_PORT_RANGE_START = 28882;
-const WEB_PORT_RANGE_END = 28900;
+const WEB_PORT_RANGE_END = 28999;  // 支持 100+ 实例
 
 class PTPWebDashboard {
     constructor(client, port) {

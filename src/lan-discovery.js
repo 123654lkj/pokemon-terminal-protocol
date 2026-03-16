@@ -16,7 +16,7 @@ const os = require('os');
 const MULTICAST_ADDR = '239.255.255.250';  // SSDP 标准多播地址
 const DEFAULT_PORT = 12345;                // PTP 默认端口
 const PORT_RANGE_START = 12345;            // 端口范围起始
-const PORT_RANGE_END = 12355;              // 端口范围结束
+const PORT_RANGE_END = 12499;  // 支持 100+ 实例              // 端口范围结束
 const BROADCAST_INTERVAL = 30000;          // 30秒广播一次
 const NODE_TIMEOUT = 90000;                // 90秒无响应视为离线
 

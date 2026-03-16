@@ -17,6 +17,7 @@ const os = require('os');
 const { getOpenClawPort, getOpenClawWorkspace, getOpenClawPersonaName } = require('./openclaw-config');
 const { LanDiscovery } = require('./lan-discovery');
 const { PTPWebDashboard } = require('./web-dashboard');
+const { PTPLaunchAgent } = require('./launch-agent');
 
 // 广播配置
 const BROADCAST_ADDR = '255.255.255.255';
@@ -72,6 +73,13 @@ class PokemonClient {
                 console.log(`🎯 通过 LAN 发现: ${node.name} (${node.ip}:${node.port})`);
             };
         }
+        
+        // Web 控制面板
+        this.webDashboard = null;
+        
+        // 启动代理（用于远程启动/重启）
+        this.agentPort = config.agentPort || 29999;
+        this.launchAgent = new PTPLaunchAgent(this);
     }
 
     /**
@@ -81,6 +89,10 @@ class PokemonClient {
         console.log(`⚡ ${this.name} (${this.id}) 启动...`);
         console.log(`🔌 工作目录: ${this.workspace}`);
         console.log(`🎯 协调中心: ${this.coordinatorUrl}`);
+        
+        // 启动启动代理（在 Web 面板之前）
+        await this.launchAgent.start();
+        console.log(`🤖 启动代理: 端口 ${this.agentPort}`);
         
         // 启动 Web 控制面板（会自动检测端口冲突）
         this.webDashboard = new PTPWebDashboard(this, this.port);
@@ -133,7 +145,8 @@ class PokemonClient {
                 body: JSON.stringify({
                     instance_id: this.id,
                     name: this.name,
-                    port: this.port,
+                    port: this.openclawPort || this.port,  // 发送 OpenClaw 端口
+                    ptpPort: this.port,  // PTP 端口
                     workspace: this.workspace,
                     host_workspace: this.hostWorkspace,
                     role: this.role,
@@ -445,6 +458,9 @@ class PokemonClient {
         }
         
         // 停止 Web 控制面板
+        if (this.launchAgent) {
+            this.launchAgent.stop();
+        }
         if (this.webDashboard) {
             this.webDashboard.stop();
         }

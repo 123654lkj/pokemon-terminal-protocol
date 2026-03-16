@@ -1,410 +1,238 @@
-# 🌟 Pokemon Terminal Protocol (PTP)
+# PTP (Pokemon Terminal Protocol) v2.4.0
 
-神奇宝贝终端协议 - OpenClaw 集群协调插件
+宝可梦终端协议 - 多实例代理服务
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-[![Node.js Version](https://img.shields.io/badge/node-%3E%3D18-brightgreen.svg)](https://nodejs.org/)
+## 功能特性
 
-## 📖 简介
+### ✅ 已实现功能
 
-Pokemon Terminal Protocol (PTP) 是一个轻量级的集群协调协议，让多个 OpenClaw 实例可以自动发现彼此并同步配置。
+| 功能 | 说明 |
+|------|------|
+| **多实例管理** | 一个PTP代理管理多个OpenClaw实例 |
+| **端口自动避让** | 所有端口冲突自动切换可用端口 |
+| **环境智能检测** | 自动识别Windows/Linux/WSL/Docker/macOS |
+| **实例自动发现** | 扫描端口自动发现OpenClaw实例 |
+| **多实例广播** | 向协调中心广播所有实例状态 |
+| **系统托盘** | Windows系统托盘管理服务 |
+| **开机自启** | pm2系统服务，开机自动启动 |
+| **中文界面** | 全中文显示 |
 
-```
-┌─────────────────────────────────────────┐
-│        妙蛙种子 (Coordinator)            │
-│         端口: 3000                       │
-└──────────────┬──────────────────────────┘
-               │
-    ┌──────────┼──────────┐
-    │          │          │
-┌───▼───┐  ┌───▼───┐  ┌───▼───┐
-│皮卡丘  │  │杰尼龟 │  │小火龙 │
-│:18001  │  │:18002 │  │:18003 │
-└───────┘  └───────┘  └───────┘
-```
+### 端口范围
 
-## ✨ 特性
+| 服务 | 默认端口 | 范围 | 实例数 |
+|------|----------|------|--------|
+| Web面板 | 28882 | 28882-28999 | 118个 |
+| 启动代理 | 29999 | 29999-30099 | 101个 |
+| UDP发现 | 12345 | 12345-12499 | 155个 |
 
-- 🔄 **自动发现** - 启动即自动注册到协调中心
-- 💓 **心跳保活** - 30秒心跳，90秒超时检测
-- 📂 **配置同步** - 通过 peers.json 实时同步集群状态
-- 📡 **局域网广播** - UDP 多播自动发现局域网内的神奇宝贝（无需协调者）
-- 📢 **API配置广播** - 通过PTP协议广播API密钥配置到整个集群
-- 🔌 **零依赖** - 纯 Node.js 实现，无需额外服务
-- 🐳 **Docker 友好** - 完美支持容器化部署
-- 🎭 **自动人设** - 自动读取 OpenClaw 的 SOUL.md 获取名称
+## 快速开始
 
-## 🚀 快速开始
-
-### 安装
+### 单实例模式
 
 ```bash
-npm install pokemon-terminal-protocol
+# 启动单个OpenClaw实例的PTP客户端
+cd ~/.openclaw/ptp
+node start.js
+
+# 或使用pm2管理
+pm2 start start.js --name ptp-client
+pm2 save
 ```
 
-### 1. 启动协调者（妙蛙种子）
-
-```javascript
-// coordinator.js
-const express = require('express');
-const { createCoordinator } = require('pokemon-terminal-protocol/coordinator');
-
-const app = createCoordinator();
-app.listen(3000, () => {
-    console.log('🌟 Coordinator started on port 3000');
-});
-```
+### 多实例代理模式
 
 ```bash
-node coordinator.js
+# 启动PTP代理（管理多个OpenClaw实例）
+cd ~/.openclaw/ptp
+node start.js --agent
+
+# 或安装为系统服务
+node install-agent.js
 ```
 
-### 2. 启动客户端（皮卡丘）
+### Windows系统托盘
 
-```javascript
-// client.js
-const { PokemonClient } = require('pokemon-terminal-protocol');
+```powershell
+# 在Windows上运行
+cd G:\OpenClaw\.openclaw\ptp\tray
+.\install.ps1
 
-const client = new PokemonClient({
-    id: 'pikachu-001',
-    name: '皮卡丘',
-    port: 18001,
-    workspace: '/app/workspace',
-    hostWorkspace: '/host/data/pikachu',
-    coordinatorUrl: 'http://localhost:3000',
-    role: 'worker',
-    capabilities: ['chat', 'tools']
-});
-
-client.start();
+# 然后双击桌面上的 "PTP-Tray" 图标
 ```
 
-```bash
-node client.js
+## 文件结构
+
+```
+~/.openclaw/ptp/
+├── start.js              # 统一启动脚本
+├── start-client.js       # 客户端启动（兼容旧版）
+├── start-agent.js        # 代理启动
+├── install-agent.js      # 系统服务安装
+├── ptp-agent-config.json # 代理配置
+├── package.json          # 包信息
+│
+├── src/
+│   ├── client.js         # PTP客户端核心
+│   ├── web-dashboard.js  # Web面板
+│   ├── launch-agent.js   # 启动代理
+│   ├── lan-discovery.js  # UDP发现
+│   ├── service-manager.js# 环境检测与服务管理
+│   ├── instance-manager.js   # 实例管理器
+│   ├── instance-discovery.js # 实例发现
+│   ├── multi-instance-broadcast.js # 多实例广播
+│   └── ptp-agent.js      # PTP代理主程序
+│
+├── tray/                 # Windows系统托盘
+│   ├── ptp-tray.ps1      # 托盘主程序
+│   ├── ptp-tray.bat      # 启动器
+│   ├── install.ps1       # 安装脚本
+│   └── uninstall.ps1     # 卸载脚本
+│
+└── data/                 # 数据目录
+    └── instance-configs.json # 实例配置
 ```
 
-## 🔧 配置
+## 配置
 
 ### 环境变量
 
-#### 协调者
+| 变量 | 说明 | 默认值 |
+|------|------|--------|
+| PTP_INSTANCE_ID | 实例ID | openclaw-001 |
+| PTP_INSTANCE_NAME | 实例名称 | 小拳石 |
+| PTP_PORT | PTP端口 | 28882 |
+| OPENCLAW_PORT | OpenClaw端口 | 26660 |
+| COORDINATOR_URL | 协调中心URL | http://172.23.80.1:3001 |
 
-| 变量 | 默认值 | 说明 |
-|------|--------|------|
-| `PTP_PORT` | 3000 | 服务端口 |
-| `PTP_DATA_DIR` | ./data | 数据目录 |
-| `PTP_WORKSPACE_MAP` | {} | 路径映射配置 |
+### 配置文件
 
-#### 局域网广播发现（无需协调者）
-
-PTP 支持 UDP 多播广播，让神奇宝贝们在局域网内自动发现彼此，无需协调者：
-
-```javascript
-const { PokemonClient } = require('pokemon-terminal-protocol');
-
-const client = new PokemonClient({
-    id: 'pikachu-001',
-    name: '皮卡丘',
-    port: 18001,
-    enableLanDiscovery: true  // 启用局域网发现（默认启用）
-});
-
-// 启动后会自动广播自己的存在
-client.start();
-
-// 获取局域网发现的节点
-setInterval(() => {
-    const nodes = client.getLanNodes();
-    console.log('局域网节点:', nodes);
-}, 10000);
-```
-
-**工作原理：**
-1. 客户端启动时加入多播组 `239.255.255.250:12345`
-2. 每 30 秒广播一次自己的信息（名称、端口、能力）
-3. 接收其他节点的广播，维护本地节点列表
-4. 90 秒未收到广播则标记为离线
-
-**查看发现的节点：**
-```javascript
-// 获取所有局域网节点
-const nodes = client.getLanNodes();
-
-// 通过名称查找节点
-const pikachu = client.findLanNode('皮卡丘');
-console.log(`皮卡丘在: ${pikachu.ip}:${pikachu.port}`);
-```
-
-PTP 可以自动读取 OpenClaw 的配置文件获取端口号，以及从 SOUL.md/IDENTITY.md 读取人设名称：
-
-```javascript
-const { getOpenClawPort, getOpenClawPersonaName } = require('pokemon-terminal-protocol');
-
-const port = getOpenClawPort();           // 自动读取 OpenClaw 端口
-const name = getOpenClawPersonaName();    // 自动读取人设名称
-
-console.log(`OpenClaw: ${name} 运行在端口: ${port}`);
-```
-
-**配置优先级：**
-1. 环境变量 `POKEMON_PORT` / `POKEMON_NAME`
-2. OpenClaw 配置文件自动检测
-3. 默认值 (`18001` / `神奇宝贝`)
-
-**人设名称读取来源：**
-- SOUL.md (优先)
-- IDENTITY.md (其次)
-- 环境变量 `OPENCLAW_PERSONA_NAME`
-
-**OpenClaw 配置文件位置：**
-- Windows: `%APPDATA%\OpenClaw\config.yaml`
-- Linux/Mac: `~/.config/openclaw/config.yaml`
-- 或环境变量 `OPENCLAW_CONFIG_PATH` 指定
-
-### 客户端
-
-| 变量 | 默认值 | 说明 |
-|------|--------|------|
-| `POKEMON_ID` | - | 实例唯一ID |
-| `POKEMON_NAME` | 自动检测 | 实例名称（自动读取 OpenClaw 人设） |
-| `POKEMON_PORT` | 自动检测 | 服务端口（自动读取 OpenClaw 配置） |
-| `POKEMON_WORKSPACE` | 自动检测 | 容器内工作目录 |
-| `POKEMON_HOST_WORKSPACE` | - | 宿主机工作目录 |
-| `POKEMON_COORDINATOR_URL` | http://localhost:3000 | 协调者地址 |
-| `POKEMON_ROLE` | worker | 角色 (master/worker/edge) |
-| `POKEMON_CAPABILITIES` | chat | 能力列表，逗号分隔 |
-
-## 📡 API 接口
-
-### 协调者 API
-
-#### POST /api/cluster/register
-注册新实例
+位置: `~/.openclaw/ptp/ptp-agent-config.json`
 
 ```json
 {
-    "instance_id": "pikachu-001",
-    "name": "皮卡丘",
-    "port": 18001,
-    "workspace": "/app/workspace",
-    "host_workspace": "/host/data/pikachu",
-    "role": "worker",
-    "capabilities": ["chat", "tools"]
-}
-```
-
-#### POST /api/cluster/heartbeat
-心跳续约
-
-```json
-{
-    "instance_id": "pikachu-001"
-}
-```
-
-#### GET /api/cluster/status
-获取集群状态
-
-```json
-{
-    "success": true,
-    "data": {
-        "coordinator": "PTP v1.0",
-        "instance_count": 3,
-        "online_count": 3,
-        "instances": [...]
+  "agent": {
+    "id": "ptp-agent-main",
+    "name": "PTP代理",
+    "systemType": "wsl",
+    "port": 29999
+  },
+  "instances": [
+    {
+      "id": "openclaw-001",
+      "name": "小拳石",
+      "emoji": "🐰",
+      "port": 26660,
+      "ptpPort": 28882
     }
+  ]
 }
 ```
 
-## 🐳 Docker 部署
+## 命令
 
-### docker-compose.yml
+```bash
+# 启动
+node start.js              # 单实例模式
+node start.js --agent      # 多实例代理模式
 
-```yaml
-version: '3.8'
+# pm2管理
+pm2 start start.js --name ptp-client
+pm2 list
+pm2 logs ptp-client
+pm2 restart ptp-client
+pm2 stop ptp-client
 
-services:
-  # 协调者
-  coordinator:
-    image: node:18-alpine
-    ports:
-      - "3000:3000"
-    volumes:
-      - ./coordinator-data:/data
-      - ./pikachu-data:/cluster-data/pikachu
-      - ./squirtle-data:/cluster-data/squirtle
-    environment:
-      - PTP_PORT=3000
-      - PTP_DATA_DIR=/data
-      - PTP_WORKSPACE_MAP={"G:/data/pikachu":"/cluster-data/pikachu"}
-    command: node src/coordinator.js
-
-  # 皮卡丘
-  pikachu:
-    image: node:18-alpine
-    ports:
-      - "18001:18001"
-    volumes:
-      - ./pikachu-data:/app/workspace
-    environment:
-      - POKEMON_ID=pikachu-001
-      - POKEMON_NAME=皮卡丘
-      - POKEMON_PORT=18001
-      - POKEMON_WORKSPACE=/app/workspace
-      - POKEMON_HOST_WORKSPACE=/cluster-data/pikachu
-      - POKEMON_COORDINATOR_URL=http://coordinator:3000
-    command: node src/client.js
+# 安装系统服务
+node install-agent.js
 ```
 
-## 📁 peers.json 格式
+## Web面板
 
-协调者会自动推送到每个实例的工作目录：
+| 地址 | 说明 |
+|------|------|
+| http://localhost:28882 | PTP客户端面板 |
+| http://localhost:29999 | PTP代理面板 |
+| http://localhost:8080 | 协调中心 |
 
-```json
+## 架构
+
+```
+单系统多实例:
+┌─────────────────────────────┐
+│ Windows/Linux/WSL           │
+│  ┌─────────────────────┐    │
+│  │ PTP Agent (29999)   │    │
+│  └──────────┬──────────┘    │
+│             │               │
+│  ┌──────────┼──────────┐    │
+│  ▼          ▼          ▼    │
+│ 小拳石    皮卡丘     杰尼龟  │
+│ (26660)   (26661)    (26662)│
+└─────────────────────────────┘
+           │
+           ▼ 广播所有实例
+┌─────────────────────────────┐
+│ PTP服务端 (协调中心)         │
+└─────────────────────────────┘
+
+多系统:
+┌─────────┐ ┌─────────┐ ┌─────────┐
+│Windows  │ │ Linux   │ │  WSL    │
+│PTP Agent│ │PTP Agent│ │PTP Agent│
+└────┬────┘ └────┬────┘ └────┬────┘
+     │           │           │
+     └───────────┼───────────┘
+                 ▼
+         ┌─────────────┐
+         │ PTP服务端    │
+         │ (聚合展示)   │
+         └─────────────┘
+```
+
+## 版本历史
+
+| 版本 | 更新 |
+|------|------|
+| v2.4.0 | 多实例架构、统一启动脚本 |
+| v2.3.0 | Windows系统托盘 |
+| v2.2.0 | 智能环境检测、端口避让 |
+| v2.1.0 | 端口冲突自动检测 |
+| v2.0.0 | API配置广播 |
+
+## 作者
+
+小拳石 🐰
+## 协调中心自动发现
+
+### 发现优先级
+
+| 优先级 | 来源 | 说明 |
+|-------|------|------|
+| 1 | 环境变量 `COORDINATOR_URL` | 最高优先级 |
+| 2 | 配置文件 `ptp-agent-config.json` | 手动配置 |
+| 3 | UDP广播自动发现 | 需要协调中心广播 |
+| 4 | 默认值 `http://172.23.80.1:3001` | Docker网桥IP |
+
+### 手动指定协调中心
+
+```bash
+# 方式1: 环境变量
+export COORDINATOR_URL="http://你的IP:3001"
+node start.js
+
+# 方式2: 配置文件
+# 编辑 ~/.openclaw/ptp/ptp-agent-config.json
 {
-    "coordinator": {
-        "name": "PTP Coordinator",
-        "url": "http://localhost:3000",
-        "type": "coordinator"
-    },
-    "updated_at": "2024-03-15T10:00:00Z",
-    "instances": [
-        {
-            "id": "pikachu-001",
-            "name": "皮卡丘",
-            "port": 18001,
-            "workspace": "/app/workspace",
-            "role": "worker",
-            "capabilities": ["chat", "tools"],
-            "status": "online"
-        }
-    ]
+  "coordinator": {
+    "url": "http://你的IP:3001"
+  }
 }
 ```
 
-## 🤝 贡献
+### 自动发现原理
 
-欢迎提交 Issue 和 Pull Request！
+1. 监听 UDP 多播地址 `239.255.255.250:12345`
+2. 等待协调中心广播
+3. 3秒超时后使用默认值
 
-## 🌟 协调者高级功能（仅服务端具备）
-
-妙蛙种子作为协调者，具备以下客户端没有的高级功能：
-
-### 📊 1. 集群仪表盘
-```bash
-GET http://localhost:3000/api/dashboard
-```
-返回完整的集群状态：
-- 系统运行时间和版本
-- 在线/离线实例统计
-- 平均负载
-- 请求成功率和指标
-
-### 🌍 2. 全局配置管理
-一键同步配置到所有客户端：
-```bash
-# 设置全局配置
-POST http://localhost:3000/api/config/global
-{ "key": "api_key", "value": "sk-xxx" }
-
-# 获取所有全局配置
-GET http://localhost:3000/api/config/global
-```
-
-### 🏥 3. 健康检查与故障转移
-- 每分钟自动检查所有实例健康状态
-- 自动检测离线节点并触发故障转移
-- 将任务转移到备用实例
-
-```bash
-# 查看详细健康报告
-GET http://localhost:3000/api/health/detailed
-```
-
-### 🎯 4. 任务调度分发
-协调者可以将任务分发给最合适的客户端：
-```bash
-# 提交任务
-POST http://localhost:3000/api/tasks
-{
-    "type": "image_processing",
-    "data": { "image_url": "..." },
-    "priority": "high"
-}
-
-# 查看任务队列
-GET http://localhost:3000/api/tasks
-```
-
-协调者会自动选择：
-- 具备相应能力的实例
-- 负载最低的实例
-- 追踪任务执行状态
-
-### 🔗 5. API 聚合网关
-将多个客户端的 API 聚合成统一入口：
-```javascript
-// 注册 API 路由（在协调者中）
-dashboard.registerApiRoute('/tts', 'pikachu-001', 'POST');
-
-// 通过网关访问（客户端无需知道具体实例）
-POST http://localhost:3000/api/gateway/tts
-{ "text": "你好世界" }
-```
-
-协调者会自动路由到拥有 TTS 能力的实例。
-
-### 📝 6. 日志聚合分析
-收集所有客户端的日志：
-```bash
-# 查询日志
-GET http://localhost:3000/api/logs?level=error&limit=50
-
-# 查询特定实例日志
-GET http://localhost:3000/api/logs?instanceId=pikachu-001
-```
-
-### 📢 7. API配置广播同步（v1.2.0新增）
-通过PTP协议广播API密钥配置到整个集群：
-
-```bash
-# 查看接收到的API配置
-GET http://localhost:3000/api/apis/received
-
-# 手动推送API配置
-POST http://localhost:3000/api/apis/broadcast
-{
-    "apis": [
-        {
-            "id": "1",
-            "name": "Anthropic Claude",
-            "type": "LLM API",
-            "url": "https://api.anthropic.com/v1",
-            "key": "sk-ant-***",
-            "status": "online",
-            "color": "#d97757",
-            "icon": "fa-brain",
-            "description": "Claude 3.5 Sonnet"
-        }
-    ]
-}
-```
-
-**客户端广播API配置：**
-```javascript
-// 在客户端调用广播方法
-client.broadcastApis([
-    { id: '1', name: 'Claude', url: 'https://api.anthropic.com/v1', ... }
-]);
-```
-
-**Web面板接收：**
-```javascript
-// Web面板自动接收并合并API配置
-// 每10秒轮询一次，自动去重并更新本地存储
-```
-
-## 📄 许可证
-
-MIT License © OpenClaw Community
+如需启用自动发现，协调中心需要广播 `PTP_COORDINATOR_ANNOUNCE` 消息。
