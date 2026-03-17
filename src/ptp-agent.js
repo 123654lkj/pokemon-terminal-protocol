@@ -11,6 +11,7 @@ const fs = require('fs');
 const { InstanceManager } = require('./instance-manager');
 const { InstanceDiscovery } = require('./instance-discovery');
 const { MultiInstanceBroadcast } = require('./multi-instance-broadcast');
+const { findAvailablePort, PORT_CONFIGS } = require('./port-utils');
 
 class PTPAgent {
     constructor(configPath) {
@@ -28,7 +29,7 @@ class PTPAgent {
         const config = this.instanceManager.config;
         
         console.log('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
-        console.log('  PTP Agent - 多实例代理服务');
+        console.log('  PTP Agent v2.5.0 - 多实例代理服务');
         console.log('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
         console.log(`代理ID: ${config.agent.id}`);
         console.log(`代理名称: ${config.agent.name}`);
@@ -36,16 +37,17 @@ class PTPAgent {
         console.log(`实例数量: ${this.instanceManager.getInstances().length}`);
         console.log('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
         
-        // 1. 启动 HTTP 服务
-        await this.startServer(config.agent.port);
+        // 1. 启动 HTTP 服务（带端口避让）
+        const preferredPort = config.agent.port || PORT_CONFIGS.AGENT_HTTP.start;
+        await this.startServerWithAvoidance(preferredPort);
         
         // 2. 启动实例发现
         this.discovery = new InstanceDiscovery(this.instanceManager);
         this.discovery.start();
         
-        // 3. 启动广播
+        // 3. 启动广播（已内置端口避让）
         this.broadcast = new MultiInstanceBroadcast(this.instanceManager);
-        this.broadcast.start();
+        await this.broadcast.start();
         
         // 4. 自动启动实例
         if (config.service?.autoStart) {
@@ -54,6 +56,15 @@ class PTPAgent {
         
         this.running = true;
         console.log('✅ PTP Agent 已启动');
+    }
+
+    /**
+     * 启动 HTTP 服务（带端口避让）
+     */
+    async startServerWithAvoidance(port) {
+        // 使用统一端口工具
+        const actualPort = await findAvailablePort('AGENT_HTTP');
+        return this.startServer(actualPort);
     }
 
     async startServer(port) {

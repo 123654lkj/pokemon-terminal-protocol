@@ -1,0 +1,59 @@
+# PTP Coordinator - Docker Compose
+# 神奇宝贝终端协议 - 协调者服务
+#
+# 端口避让说明：
+# - HTTP API: 自动检测 3000-3019
+# - UDP 广播: 自动检测 12345-12364, 12347-12366
+# - 如果端口被占用，服务会自动选择下一个可用端口
+
+version: '3.8'
+
+services:
+  ptp-coordinator:
+    build: .
+    container_name: ptp-coordinator
+    restart: unless-stopped
+    
+    # 网络模式：host 模式允许直接访问宿主机网络
+    # 注意：host 模式下 ports 配置无效
+    network_mode: host
+    
+    # 如果使用 bridge 模式，取消下面的注释
+    # ports:
+    #   - "3000-3019:3000-3019"  # HTTP API
+    #   - "12345-12364:12345-12364/udp"  # UDP 广播 (容器)
+    #   - "12347-12366:12347-12366/udp"  # UDP 广播 (宿主机)
+    
+    environment:
+      # HTTP API 端口（可选，默认自动检测）
+      - PTP_PORT=${PTP_PORT:-3000}
+      # UDP 广播端口（可选）
+      - PTP_UDP_PORT=${PTP_UDP_PORT:-12345}
+      - PTP_UDP_RESPONSE_PORT=${PTP_UDP_RESPONSE_PORT:-12347}
+      # 日志级别
+      - LOG_LEVEL=${LOG_LEVEL:-info}
+    
+    volumes:
+      # 数据持久化
+      - ptp-data:/app/data
+      # 配置文件（可选）
+      # - ./config.json:/app/config.json:ro
+    
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:3000/api/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+
+volumes:
+  ptp-data:
+    driver: local
+
+# 网络配置（如果使用 bridge 模式）
+# networks:
+#   ptp-network:
+#     driver: bridge
+#     ipam:
+#       config:
+#         - subnet: 172.28.0.0/16

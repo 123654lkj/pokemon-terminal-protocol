@@ -5,28 +5,31 @@
 
 const dgram = require('dgram');
 const os = require('os');
+const { findAvailableUdpPort, findAvailablePort, PORT_CONFIGS } = require('./port-utils');
 
 const MULTICAST_ADDR = '239.255.255.250';
-const DEFAULT_PORT = 12345;
 const BROADCAST_INTERVAL = 30000;
 
 class MultiInstanceBroadcast {
     constructor(instanceManager, options = {}) {
         this.instanceManager = instanceManager;
-        this.port = options.port || DEFAULT_PORT;
+        this.port = options.port || null; // 将在启动时动态分配
         this.socket = null;
         this.timer = null;
         this.running = false;
     }
 
     /**
-     * 启动广播
+     * 启动广播（带端口避让）
      */
     async start() {
         if (this.running) return;
         
-        // 找可用端口
-        this.port = await this.findAvailablePort(this.port);
+        // 使用统一端口工具找可用端口
+        this.port = await findAvailableUdpPort(
+            PORT_CONFIGS.AGENT_UDP.start, 
+            PORT_CONFIGS.AGENT_UDP.maxAttempts
+        );
         
         this.socket = dgram.createSocket({ type: 'udp4', reuseAddr: true });
         
@@ -110,31 +113,6 @@ class MultiInstanceBroadcast {
     }
 
     /**
-     * 找可用端口
-     */
-    async findAvailablePort(startPort) {
-        for (let port = startPort; port < startPort + 100; port++) {
-            const available = await this.checkPort(port);
-            if (available) return port;
-        }
-        return startPort + Math.floor(Math.random() * 1000);
-    }
-
-    /**
-     * 检查端口可用
-     */
-    checkPort(port) {
-        return new Promise((resolve) => {
-            const testSocket = dgram.createSocket({ type: 'udp4', reuseAddr: true });
-            testSocket.on('error', () => resolve(false));
-            testSocket.bind(port, () => {
-                testSocket.close();
-                resolve(true);
-            });
-        });
-    }
-
-    /**
      * 获取本地地址
      */
     getLocalAddresses() {
@@ -159,6 +137,13 @@ class MultiInstanceBroadcast {
         if (this.running) {
             this.broadcast();
         }
+    }
+    
+    /**
+     * 获取当前端口
+     */
+    getPort() {
+        return this.port;
     }
 }
 

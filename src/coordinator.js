@@ -14,10 +14,11 @@ const cors = require('cors');
 const fs = require('fs').promises;
 const path = require('path');
 const { CoordinatorDashboard } = require('./coordinator-dashboard');
-const { BidirectionalBroadcastListener, BROADCAST_PORT, HOST_LISTEN_PORT } = require('./bidirectional-listener');
+const { BidirectionalBroadcastListener } = require('./bidirectional-listener');
+const { findAvailablePort, findAvailableTcpPort, PORT_CONFIGS } = require('./port-utils');
 
 const app = express();
-const PORT = process.env.PTP_PORT || 3000;
+let PORT = null; // 将在启动时动态分配
 const DATA_DIR = process.env.PTP_DATA_DIR || './data';
 
 // 工作目录映射配置
@@ -428,14 +429,22 @@ app.get('/api/health', (req, res) => {
 
 // 启动服务
 async function start() {
+    // ========== 端口避让启动 ==========
+    
+    // 1. 分配 HTTP API 端口
+    PORT = await findAvailablePort('COORDINATOR_HTTP');
+    console.log(`🔌 HTTP API 端口: ${PORT}`);
+    
+    // 2. 加载集群状态
     await coordinator.loadState();
     
     // 初始化仪表盘
     dashboard = new CoordinatorDashboard(coordinator);
     console.log('📊 Dashboard 仪表盘已启动');
     
-    // 初始化双向广播监听器（同时监听容器和宿主机网络）
+    // 3. 初始化双向广播监听器（带端口避让）
     broadcastListener = new BidirectionalBroadcastListener();
+    const broadcastPorts = await broadcastListener.startWithPortAvoidance();
     
     // 监听广播发现的事件
     broadcastListener.on('clientDiscovered', (client) => {
@@ -470,8 +479,7 @@ async function start() {
         console.log(`📝 广播日志 [${logEntry.direction}]: ${logEntry.type} from ${logEntry.sourceType}`);
     });
     
-    broadcastListener.start();
-    console.log('📡 双向广播监听已启动（容器 + 宿主机网络）');
+    console.log(`📡 双向广播监听已启动（容器 UDP ${broadcastPorts.container}, 宿主机 UDP ${broadcastPorts.host}）`);
     
     // 监听仪表盘事件
     dashboard.on('configChanged', ({ key, value }) => {
@@ -486,11 +494,12 @@ async function start() {
         console.log(`🎯 任务已分配: ${task.id} → ${instance.name}`);
     });
     
+    // 4. 启动 HTTP 服务
     app.listen(PORT, () => {
-        console.log('🌟 Pokemon Terminal Protocol v2.0.0');
+        console.log('🌟 Pokemon Terminal Protocol v2.5.0');
         console.log(`📡 Coordinator: http://localhost:${PORT}`);
         console.log(`📊 Dashboard: http://localhost:${PORT}/api/dashboard`);
-        console.log(`📡 Broadcast: Container UDP ${BROADCAST_PORT}, Host UDP ${HOST_LISTEN_PORT}`);
+        console.log(`📡 Broadcast: Container UDP ${broadcastPorts.container}, Host UDP ${broadcastPorts.host}`);
         console.log(`📝 Broadcast Logs: http://localhost:${PORT}/api/broadcast/logs`);
         console.log('🔗 等待神奇宝贝连接（主动注册 + 被动广播发现 + 双向监听）...');
     });
